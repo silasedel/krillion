@@ -207,7 +207,7 @@
     const INTRO = G.mode === 'multi' ? MULTI_INTRO_MS : INTRO_MS;
     if (fresh) { // first prompt: the shrimp dives off the boat before the clock starts
       G.phase = 'intro'; G.phaseEnd = Date.now() + INTRO;
-      Ocean.setView('intro', true); Ocean.setShrimpX(0.8);
+      Ocean.setView('intro', true); Ocean.setMode('ask');
       Ocean.setDepth(-250, { instant: true }); Ocean.setDepth(-180, { duration: INTRO - 200 });
     } else { G.phase = 'answering'; G.phaseEnd = Date.now() + ANSWER_MS; Sound.go(); }
     save(); renderQuestion(); if (G.mode === 'multi') publishMe();
@@ -221,7 +221,7 @@
     if (G.phase === 'reading') { setPhase('answering', ANSWER_MS); renderPhase(); // legacy saved state
     } else if (G.phase === 'intro') {
       const left = G.phaseEnd - now; $('#intro-n').textContent = Math.max(1, Math.ceil(left / 1000));
-      if (left <= 0) { setPhase('answering', ANSWER_MS); Sound.go(); Ocean.setView('game'); Ocean.setShrimpX(null); Ocean.setDepth(0, { duration: 900 }); renderPhase(); }
+      if (left <= 0) { setPhase('answering', ANSWER_MS); Sound.go(); Ocean.setView('game'); Ocean.setDepth(0, { instant: true }); renderPhase(); }
     } else if (G.phase === 'answering') {
       const left = Math.max(0, G.phaseEnd - now);
       const frac = left / ANSWER_MS; const sec = Math.ceil(left / 1000);
@@ -404,7 +404,7 @@
 
   function renderPhase() {
     const ask = $('#phase-ask'), rev = $('#phase-reveal');
-    ask.hidden = false; rev.hidden = true; Ocean.hideShrimp(false);
+    ask.hidden = false; rev.hidden = true; Ocean.hideShrimp(false); Ocean.setMode('ask');
     hideRace();
     const reading = G.phase === 'reading' || G.phase === 'intro', locked = G.phase === 'locked';
     document.body.classList.toggle('locked', locked); $('#lock-box').hidden = !locked;
@@ -417,7 +417,7 @@
 
   function renderReveal(animate) {
     const q = curQ(); const r = G.results[G.idx];
-    $('#phase-ask').hidden = true; const rev = $('#phase-reveal'); rev.hidden = false; Ocean.hideShrimp(true);
+    $('#phase-ask').hidden = true; const rev = $('#phase-reveal'); rev.hidden = false; Ocean.hideShrimp(false); Ocean.setMode('reveal');
     rev.classList.remove('pop'); void rev.offsetWidth; rev.classList.add('pop');
     const { list } = parseAnswers(q);
     const t = r.score ? tierOf(r.score) : null;
@@ -456,23 +456,38 @@
     $('#sink-tag').innerHTML = `${iconImg(t.key, 'pix tag-ico')}<span>${t.name.toUpperCase()} · ${r.score}</span>`;
     box.hidden = false; box.classList.remove('go'); void box.offsetWidth; box.classList.add('go');
     document.body.classList.add('sinking');
-    Ocean.setShrimpX(0.5 + 56 / window.innerWidth, true); // the mockup's spot: just right of the card
-    setTimeout(() => { if (!box.hidden) Ocean.splash(window.innerWidth / 2, lineY(), box.firstElementChild.offsetWidth); }, 180);
+    placeSink();
+    const { x, y } = sinkSpot(0);
+    setTimeout(() => { if (!box.hidden) { Ocean.splash(x, y - 28, box.firstElementChild.offsetWidth); Ocean.ring(x, y + window.innerHeight * 0.32, 14, Math.min(230, window.innerWidth * 0.4), 45); } }, 120);
+    if (r.score === 60) [[0, 46], [420, 26]].forEach(([ms, size]) => setTimeout(() => { if (!box.hidden) Ocean.ink(x - 12 + ms / 18, y - 62, size); }, 260 + ms)); // squid ink
     const reduced = store.settings.motion === 'reduced';
     const dur = reduced ? 0 : 1500 + t.depth * 1.9;
     setTimeout(() => {
       Ocean.setDepth(G.depth, { duration: dur });
       Sound.descend(dur || 300);
-    }, reduced ? 0 : 450);
+    }, reduced ? 0 : SINK_HOLD);
     clearTimeout(sinkTimer);
-    sinkTimer = setTimeout(afterSink, (reduced ? 300 : 450 + dur + 450));
+    sinkTimer = setTimeout(afterSink, (reduced ? 300 : SINK_HOLD + dur + 450));
   }
-  // the dashed line this answer started from, level with the bottom of the shrimp
-  const lineY = () => Ocean.depthToScreenY(G ? G.sinkFrom || 0 : 0) + 16;
+  // The answer hangs just under the first line, Plankton, and stays there: it only dips a few millimetres and
+  // wobbles while the water and the lines scroll up past it. The shrimp drifts off its top right corner.
+  const SINK_HOLD = 350;
+  function sinkSpot(t) {
+    const H = window.innerHeight, wide = window.innerWidth >= 760, s = store.settings.motion === 'reduced' ? 0 : t;
+    return { x: window.innerWidth / 2 - (wide ? 5 : 0) + 3 * Math.sin(s * 1.3), y: H * 0.228 + 2 * PLANKTON_M + 31 + 26 * (1 - Math.exp(-s / 1.4)) + 4 * Math.sin(s * 2.1) };
+  }
+  const PLANKTON_M = 100;
+  function placeSink() {
+    const t = Math.max(0, (performance.now() - sinkT0) / 1000), c = sinkSpot(t), k = 1 - Math.exp(-t / 0.9), half = $('#sink').firstElementChild.offsetWidth / 2;
+    Ocean.pin(c, { x: Math.min(window.innerWidth - 24, c.x + Math.min(half + 4, 38 + 50 * k)), y: c.y - 42 - 35 * k + 3 * Math.sin(t * 2.6) });
+    $('#sink').style.transform = `translate(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px)`;
+    const tl = $('#tier-lines'); tl.style.setProperty('--cx', `${c.x | 0}px`); tl.style.setProperty('--cy', `${c.y | 0}px`);
+    return c;
+  }
   function afterSink() {
     clearTimeout(sinkTimer);
     $('#sink').hidden = true; document.body.classList.remove('sinking', 'sink-dark'); Ocean.setDark(false);
-    Ocean.setShrimpX(null);
+    Ocean.pin(null, null);
     if (!G || G.phase !== 'sinking') return;
     setPhase('reveal'); renderReveal(true);
   }
@@ -495,17 +510,17 @@
       const H = window.innerHeight;
       for (const el of document.querySelectorAll('#depth-labels .dl')) {
         const y = Ocean.depthToScreenY(Number(el.dataset.m));
-        if (y < -30 || y > H + 30) { el.style.display = 'none'; continue; }
+        if (y < 84 || y > H + 30) { el.style.display = 'none'; continue; }
         el.style.display = ''; el.style.transform = `translateY(${Math.round(y)}px)`;
       }
       // rarity threshold lines below where this answer started sinking
       if (G && document.body.classList.contains('sinking')) {
-        $('#sink-start').style.transform = `translateY(${Math.round(lineY())}px)`;
+        const card = placeSink(), from = G.sinkFrom || 0;
         for (const el of document.querySelectorAll('#tier-lines .tl')) {
-          const y = lineY() + Ocean.depthToScreenY(Number(el.dataset.d)) - Ocean.depthToScreenY(0);
-          el.style.display = y < -20 || y > H + 20 ? 'none' : '';
-          // a line lights up in its colour once the answer has sunk past it
-          if (!el.classList.contains('passed') && y < Ocean.shrimpScreen().y + 14 && performance.now() - sinkT0 > 500) { el.classList.add('passed'); if (y > -20) Ocean.sparks(window.innerWidth / 2, y, el.style.getPropertyValue('--tc')); } el.style.transform = `translateY(${Math.round(y)}px)`;
+          const y = Ocean.depthToScreenY(from + Number(el.dataset.d));
+          el.style.display = y < -20 || y > H + 20 ? 'none' : ''; el.style.transform = `translateY(${y.toFixed(1)}px)`;
+          // a line flashes white as the answer goes by, then settles into its colour
+          if (!el.classList.contains('passed') && y < card.y - 24 && performance.now() - sinkT0 > 200) { el.classList.add('passed'); if (y > -20) Ocean.sparks(card.x, y, el.style.getPropertyValue('--tc')); }
         }
       }
       // local depth ruler: a tick every 25m, labels every 100m
@@ -516,11 +531,10 @@
       [...ruler.children].forEach((el, i) => {
         const d = ticks[i]; if (d === undefined) { el.style.display = 'none'; return; }
         el.style.display = ''; el.className = d % 100 === 0 ? 'rt major' : 'rt';
-        el.textContent = d % 100 === 0 && Math.abs(Ocean.depthToScreenY(d) - Ocean.shrimpScreen().y) > 14 ? (d ? `-${fmt(d)}m` : '0m') : '';
+        el.textContent = d % 100 === 0 && Math.abs(d - Ocean.depth) > 7 ? (d ? `-${fmt(d)}m` : '0m') : '';
         el.style.transform = `translateY(${Math.round(Ocean.depthToScreenY(d))}px)`;
       });
-      $('#gauge-you').style.transform = `translateY(${Math.round(Ocean.shrimpScreen().y)}px)`;
-      const sk = $('#sink'); if (!sk.hidden) { const p = Ocean.shrimpScreen(), s = store.settings.motion === 'reduced' ? 0 : (performance.now() - sinkT0) / 1000, bob = Math.sin(Math.max(0, s - 0.45) * 1.96); sk.style.transform = `translate(${(p.x - 74 - 8 * Math.abs(bob)).toFixed(1)}px, ${(p.y + 44 + 27 * bob).toFixed(1)}px)`; /* the shrimp rides just above the right end of the card */ }
+      $('#gauge-you').style.transform = `translateY(${Math.round(Ocean.depthToScreenY(Ocean.depth))}px)`;
     }
     requestAnimationFrame(labelLoop);
   }
@@ -660,13 +674,13 @@
     const ticks = [0, 100, 200, 300, 400, 500, 600, 700].filter(v => Math.abs(spreadX(v) - x) > 62);
     const lx = v => clampN(spreadX(v), v === 0 ? 6 : 0, SPREAD_W - 14);
     $('#spread').innerHTML = `<svg viewBox="0 0 ${SPREAD_W} 242" role="img" aria-label="Your score against the spread of scores">
-      <defs><linearGradient id="sp-l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76c8e6" stop-opacity=".74"/><stop offset="1" stop-color="#76c8e6" stop-opacity=".03"/></linearGradient>
-      <linearGradient id="sp-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76c8e6" stop-opacity=".14"/><stop offset="1" stop-color="#76c8e6" stop-opacity=".02"/></linearGradient>
+      <defs><linearGradient id="sp-l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#48bcd8" stop-opacity=".7"/><stop offset="1" stop-color="#48bcd8" stop-opacity=".03"/></linearGradient>
+      <linearGradient id="sp-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#48bcd8" stop-opacity=".14"/><stop offset="1" stop-color="#48bcd8" stop-opacity=".02"/></linearGradient>
       <clipPath id="sp-cl"><rect x="0" y="-10" width="${x}" height="260"/></clipPath><clipPath id="sp-cr"><rect x="${x}" y="-10" width="${SPREAD_W}" height="260"/></clipPath></defs>
       <path d="${area}" fill="url(#sp-l)" clip-path="url(#sp-cl)"/><path d="${area}" fill="url(#sp-r)" clip-path="url(#sp-cr)"/>
       <line x1="0" x2="${SPREAD_W}" y1="${base + 2}" y2="${base + 2}" stroke="#5f7488" stroke-width="2" opacity=".55"/>
       ${ticks.map(v => `<line x1="${spreadX(v)}" x2="${spreadX(v)}" y1="${base + 2}" y2="${base + 12}" stroke="#5f7488" stroke-width="2"/><text x="${lx(v)}" y="${base + 37}">${v}</text>`).join('')}
-      <path d="${d}" fill="none" stroke="#66b6d3" stroke-width="4" stroke-linejoin="round"/>
+      <path d="${d}" fill="none" stroke="#4cc2dd" stroke-width="4" stroke-linejoin="round"/>
       <line x1="${x}" x2="${x}" y1="${y}" y2="${base + 1}" stroke="#e85d85" stroke-width="3.5"/><circle cx="${x}" cy="${y}" r="8.5" fill="#e85d85"/>
       <text class="you" x="${clampN(x, 20, SPREAD_W - 22)}" y="${base + 37}">YOU</text></svg>`;
     if (entry.mode === 'daily') watchCrowd(entry);
@@ -1038,7 +1052,7 @@
     for (const p of peers.values()) { const b = p.boards[key]; if (!seen.has(p.id) && b && b.done && p.bank === BANK) rows.push({ id: p.id, joined: p.joined, name: p.name, s: b.p[i] || 0, a: b.p[i] ? (p.d && p.d.r === parseInvite(G.key).round && p.d.a[i]) || tierOf(b.p[i]).name : '', total: sum(b.p) }); }
     return rows.sort(byJoin).slice(0, CREW_MAX);
   }
-  const RACE_STOPS = { 0: 0, 10: 0.13, 30: 0.34, 60: 0.56, 85: 0.78, 100: 1 }; // how far down the screen each score sinks
+  const RACE_STOPS = { 0: -0.06, 10: 0, 30: 0.27, 60: 0.52, 85: 0.76, 100: 1 }; // how far down the screen each score sinks; the first line is Plankton
   let raceKey = '', raceTimers = [];
   function renderRace(animate) {
     const rows = raceRows(), key = G.idx + JSON.stringify(rows);
@@ -1047,8 +1061,8 @@
     const fresh = animate || box.hidden; raceKey = key + size;
     $('#phase-ask').hidden = true; $('#phase-reveal').hidden = true; $('#lock-box').hidden = true; document.body.classList.remove('locked', 'intro'); document.body.classList.add('racing');
     box.hidden = false; Ocean.hideShrimp(true);
-    const top = small ? 204 : Math.max(170, H * 0.25), bottom = H - (small ? 168 : 176), yOf = s => top + (bottom - top) * RACE_STOPS[s];
-    $('#race-lines').innerHTML = `<div class="sink-start" style="transform:translateY(${top}px)"></div>` + TIERS.slice().reverse().map(t => `<div class="tl" style="transform:translateY(${Math.round(yOf(t.score))}px)"><span>${iconImg(t.key, 'pix tag-ico')} ${small ? '' : `${t.name.toUpperCase()} · `}${t.score}</span></div>`).join('');
+    const top = small ? 204 : Math.max(170, H * 0.25), bottom = H - (small ? 194 : 204), yOf = s => top + (bottom - top) * RACE_STOPS[s];
+    $('#race-lines').innerHTML = TIERS.slice().reverse().map(t => `<div class="tl" style="transform:translateY(${Math.round(yOf(t.score))}px)"><span>${iconImg(t.key, 'pix tag-ico')} ${small ? '' : `${t.name.toUpperCase()} · `}${t.score}</span></div>`).join('');
     const n = rows.length, gap = small ? 5 : 16, padL = small ? 6 : 24, padR = small ? 6 : Math.min(230, W * 0.16), room = W - padL - padR;
     const w = Math.min(230, (room - gap * (n - 1)) / n), x0 = padL + (room - w * n - gap * (n - 1)) / 2;
     const lanes = $('#race-lanes'), landNow = !fresh || store.settings.motion === 'reduced';
@@ -1058,12 +1072,12 @@
       const longest = Math.max(...text.split(' ').map(q => q.length));
       const fs = clampN(Math.min((w - (small ? 12 : 26)) / (longest * 0.45), text.length > 26 ? 20 : 29), small ? 9.5 : 15, 29);
       const el = have.get(p.id) || document.createElement('div'); have.delete(p.id); el.dataset.id = p.id;
-      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? top : yOf(p.s)}px`;
+      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? yOf(0) : yOf(p.s)}px`;
       el.className = `lane${p.me ? ' me' : ''}${!late || landNow ? ' landed' : ' go'}`;
       el.innerHTML = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div>`;
       if (late) lanes.appendChild(el);
       if (late && !landNow) {
-        const cx = x0 + i * (w + gap) + w / 2, dur = 500 + RACE_STOPS[p.s] * 2300;
+        const cx = x0 + i * (w + gap) + w / 2, dur = 500 + Math.max(0, RACE_STOPS[p.s]) * 2300;
         raceTimers.push(setTimeout(() => Ocean.ring(cx, top - 20, n > 3 ? 12 : 20, w * 0.4, 30), 160));
         raceTimers.push(setTimeout(() => { el.style.setProperty('--dur', `${dur}ms`); el.style.setProperty('--y', `${yOf(p.s)}px`); }, 620));
         for (let k = 1; k < 5; k++) raceTimers.push(setTimeout(() => Ocean.ring(cx, el.getBoundingClientRect().top - 30, 3, w * 0.3, 10), 620 + dur * k / 5));

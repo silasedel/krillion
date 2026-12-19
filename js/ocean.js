@@ -17,15 +17,18 @@
   const mix = (a, b, t) => [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)];
 
   // ---------- zones ----------
-  const WATER = [
-    [0, '#10141f'], [200, '#0e111c'], [1000, '#0d101b'], [4000, '#0a0d17'], [7200, '#06080f'],
-  ].map(([m, h]) => [m, hex(h)]);
-  function waterColor(m) {
-    if (m <= WATER[0][0]) return WATER[0][1];
-    for (let i = 1; i < WATER.length; i++) {
-      if (m <= WATER[i][0]) { const [m0, c0] = WATER[i - 1], [m1, c1] = WATER[i]; return mix(c0, c1, (m - m0) / (m1 - m0)); }
+  // the dive: sunlit blue in hard bands at the top, black by the midnight zone
+  const stops = l => l.map(([m, h]) => [m, hex(h)]);
+  const WATER = stops([[0, '#1f5986'], [15.4, '#1f5986'], [15.5, '#194e77'], [41, '#184b73'], [41.1, '#143f62'], [125, '#133d5f'], [165, '#164569'], [235, '#1b4d73'], [300, '#1c4f74'], [380, '#1b4767'],
+    [600, '#163a56'], [900, '#11304a'], [1250, '#0b2136'], [1700, '#081524'], [2300, '#060e1a'], [4000, '#050a12'], [6000, '#02070e']]);
+  // the title, menus and results sit over the night-time water of the title art
+  const NIGHT = stops([[0, '#10141f'], [200, '#0e111c'], [1000, '#0d101b'], [4000, '#0a0d17'], [7200, '#06080f']]);
+  function waterColor(m, W = WATER) {
+    if (m <= W[0][0]) return W[0][1];
+    for (let i = 1; i < W.length; i++) {
+      if (m <= W[i][0]) { const [m0, c0] = W[i - 1], [m1, c1] = W[i]; return mix(c0, c1, (m - m0) / (m1 - m0)); }
     }
-    return WATER[WATER.length - 1][1];
+    return W[W.length - 1][1];
   }
   const ZONES = [
     { name: 'Sunlight Zone', from: 0, to: 200 },
@@ -35,9 +38,6 @@
     { name: 'Trench Zone', from: 6000, to: 99999 },
   ];
   const zoneIndex = m => m < 200 ? 0 : m < 1000 ? 1 : m < 4000 ? 2 : m < 6000 ? 3 : 4;
-  // The shrimp's 0 m sits OFF meters below the drawn surface so the dive screen starts underwater.
-  let OFF = 275; const dz = m => m - OFF;
-
   // ---------- sprites ----------
   // Each sprite: rows of chars, palette maps char -> color. '.' is transparent.
   const SPR = {
@@ -251,8 +251,7 @@
     O.W = Math.ceil(cw / O.scale); O.H = Math.ceil(ch / O.scale);
     O.lo.width = O.W; O.lo.height = O.H;
     O.canvas.width = Math.round(cw * O.dpr); O.canvas.height = Math.round(ch * O.dpr);
-    O.ppm = O.H / 420; // ~420 m visible
-    OFF = Math.ceil(gameAnchor() * 420) + 15; // keep the surface just above the screen during a dive
+    O.ppm = 2 / O.scale; // 2 CSS px per meter
     O.ctx.imageSmoothingEnabled = false;
   }
 
@@ -262,11 +261,11 @@
     if (O.view === 'results') return -(H * (window.innerWidth < 700 ? 0.5 : 0.61)) / ppm; // the title scene, at dusk
     if (O.view === 'menu') return -(H * 0.3) / ppm;
     if (O.view === 'intro') return -(H * 0.42) / ppm;
-    return shrimpWorld() - (H * gameAnchor()) / ppm;
+    return O.shrimpM - SURF * H / ppm;
   }
-  const gameAnchor = () => window.innerWidth < 700 ? 0.74 : 0.62;
-  const shrimpWorld = () => O.shrimpM + OFF; // shrimp floats a little below the surface at 0 m
-  const shrimpX = () => Math.round(O.W * (O.sxf !== undefined ? O.sxf : (window.innerWidth < 700 ? 0.08 : 0.1)));
+  // In a dive the current depth is always this far down the screen; the answer and the shrimp hang at fixed
+  // spots below it while the water scrolls past.
+  const SURF = 0.228;
 
   // ---------- drawing ----------
   function disc(ctx, cx, cy, r) { for (let y = -r; y <= r; y++) { const w = Math.floor(Math.sqrt(r * r - y * y)); ctx.fillRect(cx - w, cy + y, w * 2 + 1, 1); } }
@@ -274,16 +273,18 @@
     if (ySurf <= 0) return;
     const hh = Math.ceil(ySurf) + 5, k = O.dusk || 0;
     // [CSS px above the water, day, dusk]
-    const stops = [[0, '#eef5fd', '#50545f'], [60, '#e6f3fa', '#494d58'], [108, '#e1f0f9', '#42474f'], [265, '#d7eaf6', '#373e48'], [415, '#c7e3f3', '#2a313a'], [640, '#bcdcef', '#252c34']];
+    const stops = [[0, '#eef5fd', '#505b63'], [60, '#e6f3fa', '#49555d'], [108, '#e1f0f9', '#424f57'], [265, '#d7eaf6', '#37444d'], [415, '#c7e3f3', '#2a3842'], [640, '#bcdcef', '#24313b']];
     const g = ctx.createLinearGradient(0, ySurf, 0, ySurf - 640 / O.scale);
-    for (const [d, day, dusk] of stops) g.addColorStop(d / 640, rgb(mix(hex(day), hex(dusk), k)));
+    const dive = ['#f3fafe', '#ecf6fb', '#e2eff6', '#cfe1e9', '#c4d6df', '#bcdcef'], v = 1 - O.tmix;
+    stops.forEach(([d, day, dusk], i) => g.addColorStop(d / 640, rgb(mix(mix(hex(day), hex(dive[i]), v), hex(dusk), k))));
     ctx.fillStyle = g; ctx.fillRect(0, 0, O.W, hh);
     ctx.fillStyle = rgb(mix([202, 232, 236], [72, 84, 94], k)); ctx.fillRect(0, Math.round(ySurf - 1.6), O.W, 4); // pale band on the horizon
     // pixel sun, top right
-    if (ySurf > 60 && k < 0.5) {
+    if (ySurf > 60 && k < 0.5 && O.tmix > 0.02) {
+      ctx.globalAlpha = O.tmix;
       const r = Math.max(10, Math.round(O.H * 0.06)), cx = Math.round(O.W * 0.9), cy = Math.round(-r * 0.25);
       for (let k = 3; k >= 1; k--) { ctx.fillStyle = `rgba(255, 236, 170, ${0.1 * (4 - k) / 3})`; disc(ctx, cx, cy, r + k * 5); }
-      ctx.fillStyle = '#ffe9a0'; disc(ctx, cx, cy, r); ctx.fillStyle = '#fff6cf'; disc(ctx, cx - Math.round(r * 0.3), cy - Math.round(r * 0.3), Math.round(r * 0.45));
+      ctx.fillStyle = '#ffe9a0'; disc(ctx, cx, cy, r); ctx.fillStyle = '#fff6cf'; disc(ctx, cx - Math.round(r * 0.3), cy - Math.round(r * 0.3), Math.round(r * 0.45)); ctx.globalAlpha = 1;
     }
     // clouds, slow drift
     for (let i = 0; i < O.clouds.length; i++) {
@@ -293,7 +294,7 @@
       const x = ((hash(i * 17 + 5) * span + O.t * speed) % span) - w;
       const y = hash(i * 13 + 2) * Math.max(4, ySurf * 0.12) - h * 0.45; // up top, clear of the logo
       if (y + h < 0) continue;
-      ctx.globalAlpha = 1 - 0.9 * k; ctx.drawImage(k > 0.5 ? warm(cl) : cl, Math.round(x), Math.round(y), w, h); ctx.globalAlpha = 1;
+      ctx.globalAlpha = (1 - 0.9 * k) * O.tmix; ctx.drawImage(k > 0.5 ? warm(cl) : cl, Math.round(x), Math.round(y), w, h); ctx.globalAlpha = 1;
     }
   }
 
@@ -306,22 +307,35 @@
   }
 
   function drawWater(ctx, ySurf) {
-    const ppm = O.ppm; const start = Math.max(0, Math.floor(ySurf) + (ySurf > 0 ? 5 : 0));
-    const band = 3;
-    for (let y = start; y < O.H; y += band) {
+    const ppm = O.ppm, start = Math.max(0, Math.floor(ySurf) + (ySurf > 0 ? 5 : 0)), t = O.tmix;
+    for (let y = start; y < O.H; y++) {
       const m = O.topM + y / ppm;
-      const c = waterColor(lerp(dz(m), Math.max(0, m) * 6, O.tmix));
-      // retro banding: quantise
-      ctx.fillStyle = rgb([Math.round(c[0] / 4) * 4, Math.round(c[1] / 4) * 4, Math.round(c[2] / 4) * 4]);
-      ctx.fillRect(0, y, O.W, band);
+      const c = t < 0.01 ? waterColor(m) : t > 0.99 ? waterColor(Math.max(0, m) * 5.3, NIGHT) : mix(waterColor(m), waterColor(Math.max(0, m) * 5.3, NIGHT), t);
+      ctx.fillStyle = rgb(c.map(Math.round)); ctx.fillRect(0, y, O.W, 1);
+    }
+    drawShafts(ctx);
+  }
+  // faint stepped shafts of light fanning down from the sunlit water
+  const SHAFTS = [[-300, -0.42, 62], [-205, -0.3, 40], [-120, -0.16, 46], [190, 0.1, 44], [255, 0.26, 34], [330, 0.34, 50]]; // [CSS px from centre, lean, width]
+  function drawShafts(ctx) {
+    const k = 1 - O.tmix; if (k < 0.05) return;
+    const step = Math.max(2, Math.round(9 / O.scale)), top = 150, a0 = O.cw < 700 ? 0.5 : 1;
+    for (let y = -((O.topM * O.ppm) % step + step) % step; y < O.H; y += step) {
+      const m = O.topM + y / O.ppm; if (m < top || m > 640) continue;
+      const a = Math.min(1, (m - top) / 130) * Math.min(1, (640 - m) / 260) * k;
+      SHAFTS.forEach(([x, lean, w], i) => {
+        const d = (m - top) * 2, cx = O.W / 2 + (x * a0 + lean * d) / O.scale, ww = (w + d * 0.16) / O.scale;
+        ctx.fillStyle = `rgba(120,165,165,${(a * (0.05 + 0.014 * Math.sin(O.t * 0.5 + i * 2))).toFixed(3)})`;
+        ctx.fillRect(Math.round((cx - ww / 2) / 2) * 2, Math.round(y), Math.round(ww), step);
+      });
     }
   }
 
   // Below the sunlit water the dark comes in as a dot pattern, coarser or denser as you sink.
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5]; let dots = null;
   function drawDither(ctx) {
-    const deep = clamp((O.shrimpM - 620) / 220, 0, 1) * (1 - O.tmix); if (deep < 0.02) return;
-    const tint = ctx.createLinearGradient(0, 0, 0, O.H); tint.addColorStop(0, `rgba(4,20,28,${0.82 * deep})`); tint.addColorStop(0.5, `rgba(3,12,21,${0.8 * deep})`); tint.addColorStop(1, `rgba(6,11,21,${0.8 * deep})`); ctx.fillStyle = tint; ctx.fillRect(0, 0, O.W, O.H);
+    const deep = clamp((O.shrimpM - 1500) / 900, 0, 1) * (1 - O.tmix); if (deep < 0.02) return;
+    const tint = ctx.createLinearGradient(0, 0, 0, O.H); tint.addColorStop(0, `rgba(4,11,19,${0.8 * deep})`); tint.addColorStop(0.5, `rgba(3,9,17,${0.8 * deep})`); tint.addColorStop(1, `rgba(6,11,21,${0.8 * deep})`); ctx.fillStyle = tint; ctx.fillRect(0, 0, O.W, O.H);
     const c = Math.max(1, Math.round(7 / O.scale)), n = c * 4;
     if (!dots || dots.c !== c) dots = { c, p: Array.from({ length: 12 }, (_, lvl) => {
       const k = document.createElement('canvas'); k.width = k.height = n; const x = k.getContext('2d'); x.fillStyle = '#01050c';
@@ -336,18 +350,18 @@
   // A deep cut sinks in near darkness: only the water right around the answer stays lit.
   function drawDark(hi, dt) {
     O.dark = (O.dark || 0) + ((O.darkOn ? 1 : 0) - (O.dark || 0)) * (O.reduced ? 1 : 1 - Math.exp(-dt * 4)); if (O.dark < 0.01) return;
-    const p = shrimpPos(), x = p.x - 74, y = p.y + 20, R = Math.max(320, Math.min(560, O.cw * 0.42)), a = O.dark;
+    const { x, y } = cardPos(), R = Math.max(320, Math.min(560, O.cw * 0.42)), a = O.dark;
     const g = hi.createRadialGradient(x, y, 0, x, y, R);
-    [[0, 0.3], [0.3, 0.62], [0.6, 0.86], [1, 0.97]].forEach(([s, v]) => g.addColorStop(s, `rgba(2,3,10,${v * a})`));
+    [[0, 0.4], [0.25, 0.72], [0.5, 0.9], [0.8, 0.975], [1, 0.985]].forEach(([s, v]) => g.addColorStop(s, `rgba(1,4,10,${v * a})`));
     hi.fillStyle = g; hi.fillRect(0, 0, O.cw, O.ch);
   }
   // the teal light that travels down just above the answer, with bubbles shaken loose around it
   function drawTrail(hi, dt) {
-    O.trail = (O.trail || 0) + ((O.sinking && O.sxTarget ? 1 : 0) - (O.trail || 0)) * (O.reduced ? 1 : 1 - Math.exp(-dt * 5)); if (O.trail < 0.02) return;
-    const p = shrimpPos(), x = p.x - 78, y = p.y - 14, a = O.trail * (O.darkOn ? 1 : 0.6);
-    const t = hi.createRadialGradient(x, y, 0, x, y, 88); t.addColorStop(0, `rgba(24,66,80,${0.8 * a})`); t.addColorStop(0.5, `rgba(16,48,60,${0.45 * a})`); t.addColorStop(1, 'rgba(8,24,34,0)');
+    O.trail = (O.trail || 0) + ((O.card ? 1 : 0) - (O.trail || 0)) * (O.reduced ? 1 : 1 - Math.exp(-dt * 5)); if (O.trail < 0.02) return;
+    const c = cardPos(), x = c.x, y = c.y - 74, a = O.trail * (O.darkOn ? 1 : 1.15);
+    const t = hi.createRadialGradient(x, y, 0, x, y, 88); t.addColorStop(0, `rgba(32,100,122,${0.62 * a})`); t.addColorStop(0.5, `rgba(25,82,104,${0.36 * a})`); t.addColorStop(1, 'rgba(14,50,64,0)');
     hi.fillStyle = t; hi.fillRect(x - 88, y - 88, 176, 176);
-    if (O.sinking && !O.reduced && Math.random() < dt * (O.darkOn ? 5 : 26)) {
+    if (O.sinking && !O.reduced && Math.random() < dt * (O.darkOn ? 5 : 9)) {
       const w = O.darkOn ? 30 : 170;
       O.bubbles.push({ x: x + (Math.random() - 0.5) * 2 * w, y: y + (O.darkOn ? -40 : 60) + (Math.random() - 0.5) * 110, vx: 0, vy: O.camV * O.ppm * O.scale * 0.6 - 18, r: 2 + Math.random() * 2, life: 0.9 + Math.random() * 0.7, age: 0, ph: Math.random() * 6 });
     }
@@ -355,43 +369,43 @@
 
   // ---------- full-resolution layer (CSS px) ----------
   const swell = x => 2.7 * Math.sin(x * 0.0192 + 0.35 + O.t * 0.55) + 2 * Math.sin(x * 0.0091 + 2.2 - O.t * 0.33);
-  const BOAT = { F: '#e66685', N: '#182231', W: '#6590a2' };
+  const BOAT = { F: '#fb6089', N: '#12263a', W: '#69a1b4' };
+  const BOAT_T = { F: '#e66685', N: '#182231', W: '#6590a2' }, BOAT_R = { F: '#7d3a50', N: '#040b16', W: '#33505c' }; // title, results
   function drawSurface(hi, y) {
+    const paint = O.view === 'results' ? BOAT_R : O.tmix > 0.5 ? BOAT_T : BOAT;
     if (y < -60 || y > O.ch + 20) return;
     // boat, riding the swell; the water in front covers the bottom of its hull
-    const b = O.cw < 700 ? 5 : 8, bw = 24 * b, bx = Math.round(O.cw * (O.cw < 700 ? 0.07 : 0.135));
+    const b = O.cw < 700 ? 5 : 8, bw = 24 * b, bx = Math.round(O.cw < 700 ? O.cw * 0.07 : Math.max(O.cw * 0.02, O.cw / 2 - 480));
     const by = y + swell(bx + bw / 2) - 15.6 * b, tilt = (swell(bx + bw * 0.8) - swell(bx + bw * 0.2)) / (bw * 0.6) * 0.35;
     hi.save(); hi.translate(bx + bw / 2, by + 14 * b); hi.rotate(tilt); hi.globalAlpha = 1;
     if (!(O.view === 'results' && O.cw < 700)) window.ART.boat.forEach((row, j) => { // runs of one colour as single rectangles, so no seams show when it tilts
-      for (let i = 0; i < row.length;) { let n = 1; while (row[i + n] === row[i]) n++; if (row[i] !== '.') { hi.fillStyle = BOAT[row[i]]; hi.fillRect(i * b - bw / 2, (j - 14) * b, n * b, b + (j < 15 && row[i] === 'N' ? 0.6 : 0)); } i += n; }
+      for (let i = 0; i < row.length;) { let n = 1; while (row[i + n] === row[i]) n++; if (row[i] !== '.') { hi.fillStyle = paint[row[i]]; hi.fillRect(i * b - bw / 2, (j - 14) * b, n * b, b + (j < 15 && row[i] === 'N' ? 0.6 : 0)); } i += n; }
     });
     hi.restore();
     const path = () => { hi.beginPath(); hi.moveTo(-4, y + swell(-4)); for (let x = 4; x <= O.cw + 8; x += 8) hi.lineTo(x, y + swell(x)); };
-    const g = hi.createLinearGradient(0, y - 6, 0, y + 260);
+    const night = O.tmix, g = hi.createLinearGradient(0, y - 6, 0, y + 260);
     [[0, 45, 73, 114, 1], [0.1, 45, 73, 114, 1], [0.17, 36, 58, 93, 1], [0.32, 24, 38, 62, 1], [0.55, 16, 22, 36, 0.9], [1, 13, 16, 27, 0]].forEach(([p, r, gr, bl, a]) => g.addColorStop(p, `rgba(${r},${gr},${bl},${a})`));
-    path(); hi.lineTo(O.cw + 8, y + 260); hi.lineTo(-4, y + 260); hi.closePath(); hi.fillStyle = g; hi.fill();
+    if (night < 0.99) { path(); hi.lineTo(O.cw + 8, y + 18); hi.lineTo(-4, y + 18); hi.closePath(); hi.fillStyle = rgb(WATER[0][1]); hi.fill(); }
+    if (night > 0.01) { hi.globalAlpha = night; path(); hi.lineTo(O.cw + 8, y + 260); hi.lineTo(-4, y + 260); hi.closePath(); hi.fillStyle = g; hi.fill(); hi.globalAlpha = 1; }
     path(); hi.lineWidth = 1.6; hi.strokeStyle = `rgba(193,210,222,${0.85 - 0.6 * (O.dusk || 0)})`; hi.stroke();
   }
-  const shrimpArt = () => sprite('shrimp');
+  const shrimpArt = () => {
+    if (cache.neon) return cache.neon;
+    const s = artSprite(ART.shrimp), x = s.c.getContext('2d'), im = x.getImageData(0, 0, s.w, s.h), d = im.data;
+    for (let i = 0; i < d.length; i += 4) { const l = 0.3 * d[i] + 0.59 * d[i + 1] + 0.11 * d[i + 2]; for (let k = 0; k < 3; k++) d[i + k] = clamp((l + (d[i + k] - l) * 1.35) * 1.04, 0, 255); }
+    x.putImageData(im, 0, 0); return (cache.neon = s);
+  };
   // centre x, y; drawn at the mockup's exact size
-  function paintShrimp(hi, x, y, k = 1, a = 1) {
-    const s = shrimpArt(), w = s.w / 2 * k, h = s.h / 2 * k;
+  function paintShrimp(hi, x, y, k = 1, a = 1, lean = 0) {
+    const s = O.tmix > 0.5 ? sprite('shrimp') : shrimpArt(), w = s.w / 2 * k, h = s.h / 2 * k;
     const g = hi.createRadialGradient(x, y, 0, x, y, 44 * k);
     g.addColorStop(0, `rgba(232,60,84,${0.26 * a})`); g.addColorStop(0.5, `rgba(232,60,84,${0.1 * a})`); g.addColorStop(1, 'rgba(232,60,84,0)');
     hi.fillStyle = g; hi.fillRect(x - 44 * k, y - 44 * k, 88 * k, 88 * k);
-    hi.globalAlpha = a; hi.imageSmoothingEnabled = k !== 1; hi.drawImage(s.c, snap(x - w / 2), snap(y - h / 2), w, h); hi.globalAlpha = 1; hi.imageSmoothingEnabled = false;
+    hi.globalAlpha = a; hi.imageSmoothingEnabled = k !== 1 || !!lean;
+    if (lean) { hi.save(); hi.translate(x, y); hi.rotate(lean); hi.drawImage(s.c, -w / 2, -h / 2, w, h); hi.restore(); } else hi.drawImage(s.c, snap(x - w / 2), snap(y - h / 2), w, h);
+    hi.globalAlpha = 1; hi.imageSmoothingEnabled = false;
   }
   const snap = v => Math.round(v * O.dpr) / O.dpr;
-
-  function zoneCreatures(z, rnd) {
-    // returns a creature type for zone z
-    const pick = arr => arr[Math.floor(rnd * arr.length) % arr.length];
-    if (z === 0) return pick(['fish', 'fish', 'bubbles', 'school', 'fish', 'fish', 'fish', 'bubbles']);
-    if (z === 1) return pick(['fish', 'hatchet', 'squidIcon', 'bubbles', 'fish', 'school', 'jelly2', 'fish']);
-    if (z === 2) return pick(['jelly', 'squidIcon', 'octo', 'lantern', 'angler', 'jelly2']);
-    if (z === 3) return pick(['angler', 'eel', 'lantern', 'vamp', 'jelly2', 'angler']);
-    return pick(['angler', 'eel', 'vamp', 'lantern', 'jelly2']);
-  }
 
   function glow(ctx, x, y, r, col, a) {
     // stepped octagonal glow so it reads as a soft pixel halo rather than a square
@@ -404,6 +418,7 @@
   }
 
   function drawFar(ctx) {
+    if (O.tmix < 0.5) return;
     // Far parallax silhouettes (darker shapes moving slowly)
     const ppm = O.ppm * 0.55; const top = O.topM * 0.55; const CH = 70;
     const c0 = Math.floor(top / CH) - 1, c1 = Math.floor((top + O.H / ppm) / CH) + 1;
@@ -415,10 +430,10 @@
         const m = c * CH + hash(s) * CH; const y = (m - top) * ppm;
         if (y < -20 || y > O.H + 20) continue;
         const realM = O.topM + y / O.ppm; if (realM < 25) continue;
-        const wc = waterColor(lerp(dz(realM), Math.max(0, realM) * 22, O.tmix));
+        const wc = waterColor(Math.max(0, realM) * 22, NIGHT);
         const tint = rgb(mix(wc, [4, 10, 22], 0.35));
         const dir = hash(s + 3) > 0.5 ? 1 : -1; const sp = (2 + hash(s + 4) * 4) * dir;
-        const big = hash(s + 9) > 0.93 && dz(realM) > 250 && dz(realM) < 2500;
+        const big = hash(s + 9) > 0.93 && realM > 250 && realM < 2500;
         const name = big ? 'whale' : 'silhouette';
         const w = big ? 26 : 11; const span = O.W + w * 2;
         let x = ((hash(s + 2) * span + O.t * sp) % span + span) % span - w;
@@ -427,6 +442,26 @@
     }
   }
 
+
+  // dark fish in the water of a dive: little schools of four, and a few bigger loners
+  function fish(hi, x, y, l, dir) {
+    const h = l * 0.33; hi.beginPath(); hi.ellipse(x + dir * l * 0.13, y, l * 0.37, h / 2, 0, 0, 6.2832); hi.fill();
+    hi.beginPath(); hi.moveTo(x - dir * l * 0.22, y); hi.lineTo(x - dir * l * 0.5, y - h * 0.55); hi.lineTo(x - dir * l * 0.5, y + h * 0.55); hi.closePath(); hi.fill();
+  }
+  function drawFish(hi) {
+    if (O.tmix > 0.5) return;
+    const CH = 110, px = O.ppm * O.scale, bot = O.topM + O.ch / px;
+    for (let c = Math.max(0, Math.floor(O.topM / CH) - 1); c * CH < bot && c < 32; c++) {
+      for (let k = 0; k < 3; k++) {
+        const s = c * 13 + k * 101 + 5, m = c * CH + 55 + hash(s) * CH * 0.8, y = (m - O.topM) * px; if (y < -60 || y > O.ch + 60) continue;
+        const school = k === 0 || hash(s + 8) > 0.75, dir = hash(s + 3) > 0.45 ? 1 : -1, span = O.cw + 400, v = (school ? 13 : 8) + hash(s + 4) * 9;
+        const x = (((hash(s + 2) * span + O.t * v * dir) % span) + span) % span - 200, a = clamp(1.05 - m / 3200, 0, 0.9);
+        hi.fillStyle = `rgba(6,19,32,${a.toFixed(2)})`;
+        if (!school) fish(hi, x, y + Math.sin(O.t * 0.7 + s) * 4, 24 + hash(s + 6) * 12, dir);
+        else for (let i = 0; i < 4; i++) fish(hi, x + (i * 43 + hash(s + i) * 16) * -dir, y + (hash(s + i * 7) - 0.5) * 34 + Math.sin(O.t * 0.9 + i * 1.7) * 3, 20 + (i === 3 ? 4 : 0), dir);
+      }
+    }
+  }
 
   function drawSnow(hi) {
     // marine snow: small square specks, slightly faster parallax than the camera
@@ -442,45 +477,67 @@
     }
   }
 
+  // The canyon walls: a pile of big pixel boulders on either side, each with flat facets lit from the open water and
+  // a scatter of glowing specks. Drawn once per 200 m of depth and side, then reused.
+  const ROCK_M = 200, rocks = new Map();
+  const wallW = (m, side) => (clamp((m - 2000) / 500, 0, 1) * (0.11 + 0.15 * clamp((m - 2300) / 3000, 0, 1)) * 1 + (Math.sin(m * 0.0093 + side * 2.4) + Math.sin(m * 0.021 + side)) * 0.018 * clamp((m - 2000) / 500, 0, 1));
+  function rockChunk(i, side) {
+    const px = O.cw < 700 ? 3 : 4, key = `${i},${side},${O.cw}`; if (rocks.has(key)) return rocks.get(key);
+    const w = Math.ceil(O.cw * 0.4 / px), h = Math.ceil(ROCK_M * 2 / px), GX = (O.cw < 700 ? 66 : 172) / px, GY = (O.cw < 700 ? 62 : 136) / px, y0 = i * h;
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'), img = x.createImageData(w, h), d = img.data;
+    const memo = new Map(), near = [], K = O.cw < 700 ? 0.8 : 0.55;
+    const stone = (gx, gy) => {
+      const k = gx * 10007 + gy; if (memo.has(k)) return memo.get(k);
+      const s = gx * 131 + gy * 977 + side * 7919, cx = (gx + 0.5 + (hash(s) - 0.5) * 0.75 + (gy & 1) * 0.5) * GX, cy = (gy + 0.5 + (hash(s + 1) - 0.5) * 0.7) * GY;
+      const st = { s, cx, cy, on: cx + GX * 0.3 < wallW(cy * px / 2, side) * O.cw / px, sx: 0.8 + hash(s + 2) * 0.5, a: hash(s + 5) * 1.1 - 0.15, f: hash(s + 6) }; memo.set(k, st); return st;
+    };
+    const put = (p, col) => { d[p] = col[0]; d[p + 1] = col[1]; d[p + 2] = col[2]; d[p + 3] = 255; };
+    const C = { base: [7, 12, 22], side: [8, 16, 27], lit: [10, 24, 38], rim: [14, 31, 46], gap: [1, 4, 10] };
+    for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+      const yy = y + y0, wx = xx + Math.sin(yy * 0.11) * 1.6, wy = yy + Math.sin(xx * 0.13 + side) * 1.8, gy0 = Math.floor(wy / GY);
+      let a = null, d1 = 1e9, n = 0; near.length = 0;
+      for (let gy = gy0 - 1; gy <= gy0 + 1; gy++) { const gx0 = Math.floor(wx / GX); for (let gx = gx0 - 2; gx <= gx0 + 1; gx++) {
+        const st = stone(gx, gy), q = Math.hypot((wx - st.cx) * st.sx, (wy - st.cy) * 1.08); near.push(st, q); if (q < d1) { a = st; d1 = q; } } }
+      if (!a.on) continue;
+      let open = 0; for (let q = 0; q < near.length; q += 2) if (near[q] !== a) { const v = Math.exp(-K * (near[q + 1] - d1)); n += v; if (!near[q].on) open += v; }
+      const p = (y * w + xx) * 4, e = -Math.log(n) / K, edge = open / n > 0.5, g = 3.4 + a.f * 1.6; // rounded corners: every neighbour pushes in
+      if (e < g) { if (!edge) put(p, C.gap); continue; }
+      const ux = (wx - a.cx) / GX, uy = (wy - a.cy) / GY;
+      const dark = Math.hypot(ux + 0.1 + a.a * 0.12, uy - 0.1 - a.f * 0.08) < 0.4 + a.a * 0.06, out = ux * 0.8 - uy > -0.06 - a.a * 0.2;
+      if (a.f > 0.76 && uy > -0.2 && Math.abs(ux * 0.8 + uy - 0.1 - Math.round(ux * 9) * 0.014) < 0.026) { put(p, C.gap); continue; }
+      put(p, edge && e < g + 2 && ux > 0 ? C.rim : !dark && out ? C.lit : !dark || (a.f > 0.5 && ux > 0.05) ? C.side : C.base);
+    }
+    x.putImageData(img, 0, 0);
+    // glowing specks, in clusters of one colour
+    const seen = [...memo.values()].filter(st => st.on && hash(st.s + 9) > 0.66);
+    for (const st of seen) { const teal = hash(st.s + 11) > 0.5, n = 3 + Math.floor(hash(st.s + 12) * 5);
+      for (let k = 0; k < n; k++) { const sx = Math.round(st.cx + (hash(st.s + k * 3 + 20) - 0.5) * GX * 0.68), sy = Math.round(st.cy + (hash(st.s + k * 3 + 21) - 0.5) * GY * 0.66) - y0, big = hash(st.s + k * 3 + 22), ww = big > 0.35 ? 3 : 2, hh = big > 0.8 ? 3 : 2;
+        x.fillStyle = teal ? 'rgba(52,140,150,.16)' : 'rgba(160,66,112,.16)'; x.fillRect(sx - 1, sy, ww + 2, hh); x.fillRect(sx, sy - 1, ww, hh + 2);
+        x.fillStyle = teal ? '#2f808b' : '#8a4163'; x.fillRect(sx, sy, ww, hh); } }
+    if (rocks.size > 24) rocks.delete(rocks.keys().next().value);
+    const r = { c, px, w: w * px, h: h * px }; rocks.set(key, r); return r;
+  }
+  function drawRocks(hi) {
+    if (O.tmix > 0.5) return;
+    const bot = O.topM + O.ch / 2; if (bot < 2000) return;
+    for (let i = Math.max(10, Math.floor(O.topM / ROCK_M)); i * ROCK_M < bot && i * ROCK_M < 7300; i++) for (const side of [0, 1]) {
+      const r = rockChunk(i, side), y = snap((i * ROCK_M - O.topM) * 2);
+      if (!side) hi.drawImage(r.c, 0, y, r.w, r.h); else { hi.save(); hi.translate(O.cw, 0); hi.scale(-1, 1); hi.drawImage(r.c, 0, y, r.w, r.h); hi.restore(); }
+    }
+  }
+  // a rare answer (the squid) leaves puffs of ink hanging in the water behind it
+  const inks = [];
+  function drawInk(hi, dt) {
+    for (let i = inks.length - 1; i >= 0; i--) {
+      const k = inks[i]; k.age += dt; k.y -= (O.camV || 0) * 2 * dt; if (k.age > k.life || k.y < -80) { inks.splice(i, 1); continue; }
+      const a = Math.min(1, k.age * 5) * Math.min(1, (k.life - k.age) / 1.1), r = k.r * (0.7 + 0.5 * (1 - Math.exp(-k.age * 1.6)));
+      const g = hi.createRadialGradient(k.x, k.y, 0, k.x, k.y, r); g.addColorStop(0, `rgba(46,2,10,${0.86 * a})`); g.addColorStop(0.5, `rgba(52,4,14,${0.6 * a})`); g.addColorStop(1, 'rgba(70,8,20,0)');
+      hi.fillStyle = g; hi.fillRect(k.x - r, k.y - r, r * 2, r * 2);
+    }
+  }
+
   function drawTrench(ctx) {
-    const ppm = O.ppm; const startM = 2000 + OFF;
-    const yStart = (startM - O.topM) * ppm; if (yStart > O.H) return;
-    const floorM = 7120 + OFF; const yFloor = (floorM - O.topM) * ppm;
-    for (let y = Math.max(0, Math.floor(yStart)); y < O.H; y += 2) {
-      const m = O.topM + y / ppm;
-      const t = clamp((m - startM) / 300, 0, 1) * (0.25 + 0.75 * clamp((m - startM) / 4800, 0, 1));
-      const nL = Math.sin(m * 0.031) * 6 + Math.sin(m * 0.11) * 3 + hash(Math.floor(m / 6)) * 4;
-      const nR = Math.sin(m * 0.027 + 2) * 6 + Math.sin(m * 0.09) * 3 + hash(Math.floor(m / 6) + 999) * 4;
-      const wl = Math.max(0, t * O.W * 0.27 + nL), wr = Math.max(0, t * O.W * 0.27 + nR);
-      ctx.fillStyle = '#0c1220'; ctx.fillRect(0, y, Math.round(wl), 2); ctx.fillRect(Math.round(O.W - wr), y, Math.round(wr) + 1, 2);
-      ctx.fillStyle = '#1a2436'; if (wl > 2) ctx.fillRect(Math.round(wl) - 2, y, 2, 2); if (wr > 2) ctx.fillRect(Math.round(O.W - wr), y, 2, 2);
-      if (hash(Math.floor(m)) > 0.97 && wl > 8) { ctx.fillStyle = '#26334a'; ctx.fillRect(Math.round(wl * 0.5), y, 3, 1); }
-      if (hash(Math.floor(m) + 77) > 0.985 && wr > 10) { const gx = O.W - wr * (0.3 + hash(Math.floor(m)) * 0.5); glow(ctx, gx, y, 4, [127, 243, 255], 0.3 + 0.2 * Math.sin(O.t * 2 + m)); ctx.fillStyle = '#9ff3f7'; ctx.fillRect(Math.round(gx), y, 1, 1); }
-      if (hash(Math.floor(m) + 41) > 0.985 && wl > 10) { const gx = wl * (0.3 + hash(Math.floor(m) + 3) * 0.5); glow(ctx, gx, y, 4, [255, 143, 209], 0.3 + 0.2 * Math.sin(O.t * 2.3 + m)); ctx.fillStyle = '#ffc4ea'; ctx.fillRect(Math.round(gx), y, 1, 1); }
-    }
-    // boulders: stacked rounded rocks with a lit top-left edge and glowing specks (mockup style)
-    const BH = 15, BW = 20;
-    const r0 = Math.floor((O.topM * ppm) / BH) - 1, r1 = Math.ceil(((O.topM * ppm) + O.H) / BH) + 1;
-    for (let r = r0; r <= r1; r++) {
-      const yb = Math.round(r * BH - O.topM * ppm); const m = O.topM + (yb + BH / 2) / ppm;
-      if (m < startM + 40) continue;
-      const t = clamp((m - startM) / 300, 0, 1) * (0.25 + 0.75 * clamp((m - startM) / 4800, 0, 1));
-      for (const side of [0, 1]) {
-        const wall = t * O.W * 0.27 + Math.sin(m * (side ? 0.027 : 0.031) + side * 2) * 6;
-        const off = (r % 2) * (BW / 2);
-        for (let c = 0; c * BW - off < wall - 4; c++) {
-          const s = r * 131 + c * 17 + side * 7919;
-          const w = BW - 2 - Math.floor(hash(s) * 4), h = BH - 2 - Math.floor(hash(s + 1) * 3);
-          let x = c * BW - off + Math.floor(hash(s + 2) * 2);
-          if (side) x = O.W - x - w;
-          const y = yb + Math.floor(hash(s + 3) * 2);
-          ctx.fillStyle = '#1a2334'; ctx.fillRect(x + 1, y, w - 2, h); ctx.fillRect(x, y + 1, w, h - 2);
-          ctx.fillStyle = '#29354b'; ctx.fillRect(x + 1, y + 1, w - 3, 2); ctx.fillRect(x + 1, y + 1, 2, h - 3);
-          ctx.fillStyle = '#0a0f19'; ctx.fillRect(x + 2, y + h - 2, w - 3, 2); ctx.fillRect(x + w - 1, y + 2, 1, h - 3);
-          if (hash(s + 4) > 0.8) { ctx.fillStyle = hash(s + 5) > 0.5 ? 'rgba(255,110,150,0.8)' : 'rgba(110,230,220,0.75)'; ctx.fillRect(x + 3 + Math.floor(hash(s + 6) * (w - 6)), y + 3 + Math.floor(hash(s + 7) * (h - 5)), 1, 1); }
-        }
-      }
-    }
+    const ppm = O.ppm, yFloor = (7120 - O.topM) * ppm;
     // dramatic spires rising from the floor and vents
     if (yFloor < O.H + 60) {
       for (let i = 0; i < 9; i++) {
@@ -516,11 +573,18 @@
   function drawShrimp(hi) {
     if (!O.showShrimp || O.hidden) return;
     const p = shrimpPos(); if (p.y < -60 || p.y > O.ch + 60) return;
-    paintShrimp(hi, p.x, p.y);
-    if (!O.reduced && Math.random() < (O.sinking ? 0.35 : 0.03)) ring(p.x - 10 + Math.random() * 14, p.y - 14, 1);
+    O.lean = (O.lean || 0) + ((O.pin ? 0 : O.mode === 'reveal' ? -0.8 : -0.5) - (O.lean || 0)) * 0.12;
+    paintShrimp(hi, p.x, p.y, 1, 1, Math.abs(O.lean) < 0.02 ? 0 : O.lean);
+    if (!O.reduced && Math.random() < (O.sinking ? 0.07 : 0.03)) ring(p.x - 10 + Math.random() * 14, p.y - 14, 1);
   }
-  // centre of the shrimp in CSS px
-  const shrimpPos = () => ({ x: O.cw * (O.sxf ?? 0.1) + 18, y: (shrimpWorld() - O.topM) * O.ppm * O.scale + (O.sinking || O.reduced ? 0 : Math.sin(O.t * 2.2) * 3) });
+  // Where the shrimp hangs, in CSS px. Between answers it drifts; during a sink the page pins it beside the card.
+  function shrimpGoal() {
+    if (O.view === 'intro') return { x: O.cw * 0.8, y: O.ch * 0.42 + 60 + 130 * clamp((O.shrimpM + 250) / 70, 0, 1) };
+    if (O.mode === 'reveal') return { x: O.cw * 0.12, y: O.ch * 0.27 };
+    return O.cw < 700 ? { x: 34, y: O.ch * 0.72 } : { x: 48, y: O.ch * 0.807 };
+  }
+  const shrimpPos = () => O.pin || { x: O.sx, y: O.sy + (O.reduced ? 0 : Math.sin(O.t * 2.2) * 3) };
+  const cardPos = () => O.card || O.lastCard || { x: O.cw / 2, y: O.ch / 2 };
 
   // Bubbles are thin rings that drift up and fade.
   function ring(x, y, n = 1, spreadX = 6, spreadY = 6) {
@@ -543,7 +607,7 @@
     const sp = O.splash; if (!sp) return;
     sp.age += dt; if (sp.age > sp.life) { O.splash = null; return; }
     sp.y -= (O.camV || 0) * O.ppm * O.scale * 0.75 * dt;
-    const a = Math.min(1, sp.age * 6) * Math.min(1, (sp.life - sp.age) / 0.9), R = 104;
+    const a = Math.min(1, sp.age * 6) * Math.min(1, (sp.life - sp.age) / 0.7), R = 104;
     const g = hi.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, R);
     g.addColorStop(0, `rgba(44,84,98,${0.62 * a})`); g.addColorStop(0.45, `rgba(36,68,82,${0.4 * a})`); g.addColorStop(1, 'rgba(30,60,74,0)');
     hi.fillStyle = g; hi.fillRect(sp.x - R, sp.y - R, R * 2, R * 2);
@@ -556,7 +620,7 @@
 
   function vignette(ctx) {
     const m = O.topM + O.H / O.ppm / 2;
-    const a = clamp((dz(m) - 1500) / 5000, 0, 0.55);
+    const a = clamp((m - 1500) / 5000, 0, 0.55);
     if (a <= 0) return;
     const steps = 6;
     for (let i = 0; i < steps; i++) {
@@ -577,9 +641,8 @@
       if (O.onDepth) O.onDepth(O.shrimpM, p >= 1);
       if (p >= 1) { O.tweenDur = 0; O.sinking = false; }
     }
-    // shrimp glides between its idle spot and center stage during a descent
-    const sxTarget = O.sxTarget !== null && O.sxTarget !== undefined ? O.sxTarget : (window.innerWidth < 700 ? 0.08 : 0.1);
-    O.sxf = O.sxf === undefined ? sxTarget : O.sxf + (sxTarget - O.sxf) * (O.reduced ? 1 : 1 - Math.exp(-dt * 3));
+    const goal = shrimpGoal(), ease = O.reduced || O.sx === undefined ? 1 : 1 - Math.exp(-dt * (O.view === 'intro' ? 6 : 2.2));
+    if (O.pin) { O.sx = O.pin.x; O.sy = O.pin.y; } else { O.sx = ease === 1 ? goal.x : O.sx + (goal.x - O.sx) * ease; O.sy = ease === 1 ? goal.y : O.sy + (goal.y - O.sy) * ease; }
     const target = viewTop();
     const prev = O.topM;
     if (O.topM < -5000 || O.reduced) O.topM = target;
@@ -599,8 +662,8 @@
     const yTop = ySurf * O.scale;
     hi.setTransform(O.dpr, 0, 0, O.dpr, 0, 0); hi.imageSmoothingEnabled = false;
     hi.drawImage(O.lo, 0, 0, O.W * O.scale, O.H * O.scale);
-    drawSurface(hi, yTop); drawSnow(hi); drawLurker(hi, yTop); drawDark(hi, dt); drawTrail(hi, dt); drawSplash(hi, dt);
-    if (O.dusk > 0.01 && O.view === 'results') { hi.fillStyle = `rgba(6,14,26,${0.68 * O.dusk})`; hi.beginPath(); hi.moveTo(0, yTop + swell(0)); for (let x = 8; x <= O.cw + 8; x += 8) hi.lineTo(x, yTop + swell(x)); hi.lineTo(O.cw + 8, O.ch); hi.lineTo(0, O.ch); hi.fill(); }
+    drawFish(hi); drawRocks(hi); drawSurface(hi, yTop); drawSnow(hi); drawLurker(hi, yTop); drawDark(hi, dt); drawTrail(hi, dt); drawInk(hi, dt); drawSplash(hi, dt);
+    if (O.dusk > 0.01 && O.view === 'results') { hi.fillStyle = `rgba(5,24,42,${0.74 * O.dusk})`; hi.beginPath(); hi.moveTo(0, yTop + swell(0)); for (let x = 8; x <= O.cw + 8; x += 8) hi.lineTo(x, yTop + swell(x)); hi.lineTo(O.cw + 8, O.ch); hi.lineTo(0, O.ch); hi.fill(); }
     drawBubbles(hi, dt); drawShrimp(hi);
     requestAnimationFrame(frame);
   }
@@ -628,13 +691,17 @@
     },
     get depth() { return O.shrimpM; },
     // the answer hits the water at x, y (CSS px)
-    splash(x, y, w = 200) { O.splash = { x, y: y - 39, age: 0, life: 3.4 }; if (!O.reduced) ring(x - 22, y - 42, 38, 52, 42); },
+    splash(x, y, w = 200) { O.splash = { x, y: y - 39, age: 0, life: 1.5 }; if (!O.reduced) ring(x - 10, y - 30, 9, 60, 40); },
     ring(x, y, n, sx, sy) { if (!O.reduced) ring(x, y, n, sx, sy); },
     set onDepth(fn) { O.onDepth = fn; },
-    setShrimpX(f, now) { O.sxTarget = f; if (now) O.sxf = f; },
+    setMode(m) { O.mode = m; },
+    // during a sink the page says where the card and the shrimp are (CSS px); null lets the shrimp drift again
+    pin(card, shrimp) { if (O.card && !card) O.lastCard = O.card; O.card = card; O.pin = shrimp; },
+    ink(x, y, r) { if (!O.reduced) inks.push({ x, y, r, age: 0, life: 4.6 + Math.random() }); },
+    clearInk() { inks.length = 0; },
     // CSS-pixel screen position helpers for DOM overlays
-    depthToScreenY(d) { return ((OFF + d) - O.topM) * O.ppm * O.scale; },
-    screenYToDepth(y) { return y / (O.ppm * O.scale) + O.topM - OFF; },
+    depthToScreenY(d) { return (d - O.topM) * O.ppm * O.scale; },
+    screenYToDepth(y) { return y / (O.ppm * O.scale) + O.topM; },
     shrimpScreen: shrimpPos,
   };
   window.Ocean = Ocean;

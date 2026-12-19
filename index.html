@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b1d36">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b1d36'/%3E%3Cpath fill='%23e8463c' d='M3 6h8v1h2v2h1v2H4v-1H2V8h1z'/%3E%3Cpath fill='%23ff8f73' d='M5 6h5v1H5z'/%3E%3Crect x='12' y='8' width='1' height='1' fill='%23111'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/vt323.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=22">
+<link rel="stylesheet" href="css/style.css?v=23">
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
@@ -110,7 +110,7 @@
             <span id="timer-num">25</span>
           </div>
           <div class="input-col">
-            <input id="answer" type="text" maxlength="60" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your answer" enterkeyhint="go">
+            <input id="answer" type="text" maxlength="60" placeholder="type one answer…" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Your answer" enterkeyhint="go">
             <div class="time-bar"><div class="time-fill" id="time-fill"></div></div>
           </div>
           <button class="btn-divego" id="btn-dive" type="submit">DIVE</button>
@@ -135,7 +135,6 @@
   <!-- sinking answer + drifting depth labels (game only) -->
   <div class="depth-labels" id="depth-labels" aria-hidden="true"></div>
   <div class="tier-lines" id="tier-lines" aria-hidden="true"></div>
-  <div class="sink-start" id="sink-start" aria-hidden="true"></div>
   <div class="sink" id="sink" hidden aria-live="polite">
     <div class="sink-inner">
       <div class="sink-card"><span id="sink-text"></span><i class="dn sink-caret"></i></div>
@@ -175,7 +174,6 @@
         <h2 class="sec-h">FINAL SCORES</h2>
         <ol class="standings" id="res-standings"></ol>
       </div>
-      <button class="btn-again" id="btn-again"><b id="again-label">DIVE AGAIN</b><span id="again-sub"></span></button>
 
       <h2 class="sec-h">DIVE LOG <span>DEEPER = RARER</span></h2>
       <svg class="dive-chart" id="dive-chart" viewBox="0 0 448 271" role="img" aria-label="Points per prompt"></svg>
@@ -190,6 +188,8 @@
 
       <h2 class="sec-h">THE CATCH <span>TAP A ROUND FOR EVERY ANSWER</span></h2>
       <ol class="catch" id="log-list"></ol>
+
+      <button class="btn-again" id="btn-again"><b id="again-label">DIVE AGAIN</b><span id="again-sub"></span></button>
 
       <h2 class="sec-h">LOGBOOK</h2>
       <p class="logbook">STREAK <b id="st-streak">0</b> · PLAYED <b id="st-played">0</b> · AVG <b id="st-avg">0</b> · BEST <b id="st-best">0</b></p>
@@ -295,16 +295,16 @@
   <div class="zone-banner" id="zone-banner"></div>
 </div>
 
-<script src="js/db.js?v=22"></script>
-<script src="data/questions.bundle.js?v=22"></script>
-<script src="data/difficulty.js?v=22"></script>
-<script src="data/wording.js?v=22"></script>
-<script src="js/match.js?v=22"></script>
-<script src="js/sound.js?v=22"></script>
-<script src="data/pool.js?v=22"></script>
-<script src="js/art.js?v=22"></script>
-<script src="js/ocean.js?v=22"></script>
-<script src="js/net.js?v=22"></script>
-<script src="js/game.js?v=22"></script>
+<script src="js/db.js?v=23"></script>
+<script src="data/questions.bundle.js?v=23"></script>
+<script src="data/difficulty.js?v=23"></script>
+<script src="data/wording.js?v=23"></script>
+<script src="js/match.js?v=23"></script>
+<script src="js/sound.js?v=23"></script>
+<script src="data/pool.js?v=23"></script>
+<script src="js/art.js?v=23"></script>
+<script src="js/ocean.js?v=23"></script>
+<script src="js/net.js?v=23"></script>
+<script src="js/game.js?v=23"></script>
 </body>
 </html>

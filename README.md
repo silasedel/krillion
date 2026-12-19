@@ -19,7 +19,7 @@ then open http://localhost:8765 (opening `index.html` directly also works).
 - `js/match.js` — answer normalisation, strict matching and spelling suggestions (shared with Node tools)
 - `js/learn.js` — turns players' answers into small score changes
 - `js/sound.js` — synthesized WebAudio sound effects
-- `data/questions/*.js` — question sources; `data/questions.bundle.js` is generated
+- `data/questions/*.js` — question sources; `data/questions.bundle.js` (prompts) and `data/answers.bundle.js` (answers, loaded in the background) are generated
 - `data/pool.js` — the prompts in play and the 12 themed packs; the rest of the bank only serves past dailies and old dive logs
 - `fonts/vt323.ttf` — VT323 (SIL Open Font License, `fonts/OFL.txt`)
 
@@ -33,7 +33,7 @@ Each answer is `Canonical|score|alias|alias…`, score ∈ {10, 15, 30, 60, 85, 
 ## Tools
 ```bash
 node tools/validate.js   # schema, duplicate questions/answers/aliases, score values
-node tools/build.js      # regenerate data/questions.bundle.js after editing data
+node tools/build.js      # regenerate both data bundles after editing data
 node tools/test.js       # every answer + alias matches itself; normalisation probes
 ```
 

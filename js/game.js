@@ -29,6 +29,7 @@
   ];
 
   // ---------- question pool ----------
+  const DB = window.KRILLION;
   const QS = (window.KRILLION.questions || []).slice().sort((a, b) => a.id < b.id ? -1 : 1);
   // difficulty re-rated for a casual teen / young-adult audience (data/difficulty.js)
   const DIFF_OVERRIDE = window.KRILLION.difficulty || {};
@@ -248,8 +249,10 @@
   const oneShot = () => G && (G.mode === 'daily' || G.mode === 'multi'); // one scored attempt: no restart, no pausing
   const curQ = () => BY_ID.get(G.ids[G.idx]);
 
+  // the answers load in the background after the page: anything that needs them waits here for the last of them
+  function needAnswers(then) { if (DB.ready) return false; document.body.classList.add('loading'); const at = needAnswers.n = (needAnswers.n || 0) + 1; DB.whenReady(() => { document.body.classList.remove('loading'); if (at === needAnswers.n) then(); }); return true; }
   function startGame(mode, key) {
-    Sound.unlock();
+    Sound.unlock(); if (needAnswers(() => startGame(mode, key))) return;
     if (G) { if (G.mode === mode && G.key === key && mode !== 'unlimited') return showGame(); return leaveThen(() => startGame(mode, key)); }
     if (mode === 'daily') {
       key = todayKey();
@@ -332,7 +335,7 @@
   let vocabAt = 0;
   function fillVocab(n) { if (vocabAt < QS.length) { window.Match.addVocab(QS.slice(vocabAt, vocabAt + n)); vocabAt += n; } }
   const needVocab = () => fillVocab(QS.length);
-  (function idle() { if (vocabAt >= QS.length) return; fillVocab(60); setTimeout(idle, 40); })();
+  DB.whenReady(function idle() { if (vocabAt >= QS.length) return; fillVocab(60); setTimeout(idle, 40); });
   let pendingSuggest = null;
   function clearSuggest() { pendingSuggest = null; $('#suggest-box').hidden = true; }
   const titleCase = s => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
@@ -674,6 +677,7 @@
   const TIER_COLOR = Object.fromEntries(TIERS.map(t => [t.key, t.color]));
 
   function showResults(entry, fresh) {
+    if (needAnswers(() => showResults(entry, fresh))) return;
     resultsEntry = entry;
     show('results'); Ocean.setView('results');
     $('#screen-results').scrollTop = 0;
@@ -896,7 +900,7 @@
       <label class="set-row"><span>Show category &amp; difficulty</span><input type="checkbox" id="set-meta" ${s.showMeta ? 'checked' : ''}><i class="tog"></i></label>
       <h3 class="mh">KEYBOARD</h3>
       <ul class="keys"><li><kbd>Enter</kbd> begin · dive · descend</li><li><kbd>M</kbd> menu · <kbd>Esc</kbd> close</li><li><kbd>S</kbd> toggle sound (outside the answer box)</li></ul>
-      <p class="fine">Question database: <b>${fmt(POOL.length)}</b> prompts · <b>${fmt(POOL.reduce((n, q) => n + q.a.length, 0))}</b> accepted answers</p>
+      <p class="fine">Question database: <b>${fmt(POOL.length)}</b> prompts · <b>${fmt(POOL.reduce((n, q) => n + (q.n || q.a.length), 0))}</b> accepted answers</p>
       <button class="btn btn-ghost small danger" id="btn-wipe">ERASE ALL DATA</button>`);
     $('#set-sound').onchange = e => { s.sound = e.target.checked; applySettings(); save(); };
     $('#set-vol').oninput = e => { s.volume = Number(e.target.value); applySettings(); save(); };
@@ -1523,5 +1527,7 @@
 
   // test hooks (used by automated checks; harmless in play)
   window.__krillion = { BANK, randomIds, markSeen, seenBits, seenFrom, livePoints, castVote, roundPlan, get G() { return G; }, get store() { return store; }, get peers() { return peers; }, get joinedAt() { return joinedAt; }, set joinedAt(v) { joinedAt = v; }, crew, POOL, shareBelow, showResults, dailyIds, randomIds, seriesIds, makeCode, parseInvite, PACKS, inPack, QS, BY_ID, submit, next, skip, finish };
-  boot();
+  // a dive that was under way needs its answers at once; otherwise the title comes up while they load
+  let under = false; try { under = !!JSON.parse(localStorage.getItem(SKEY)).active; } catch (e) { /* first visit */ }
+  if (under && !DB.ready) { document.body.classList.add('loading'); DB.whenReady(() => { document.body.classList.remove('loading'); boot(); }); } else boot();
 })();

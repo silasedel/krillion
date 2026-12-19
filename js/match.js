@@ -19,10 +19,20 @@
       .replace(/\s+/g, ' ').trim()
       .split(' ').map(w => WORD_SUBS[w] || w).join(' ');
   }
-  const IRREG = { mice: 'mouse', geese: 'goose', teeth: 'tooth', feet: 'foot', men: 'man', women: 'woman', children: 'child', people: 'person', oxen: 'ox', lice: 'louse', dice: 'die', cacti: 'cactus', fungi: 'fungus', octopi: 'octopus', wolves: 'wolf', knives: 'knife', wives: 'wife', lives: 'life', leaves: 'leaf', loaves: 'loaf', halves: 'half', shelves: 'shelf', calves: 'calf', elves: 'elf', thieves: 'thief', hooves: 'hoof', scarves: 'scarf', slushies: 'slushie', smoothies: 'smoothie', cookies: 'cookie', movies: 'movie', zombies: 'zombie', brownies: 'brownie', selfies: 'selfie', hippies: 'hippie', rookies: 'rookie', goalies: 'goalie', aunties: 'auntie', oreos: 'oreo', tacos: 'taco', photos: 'photo', pianos: 'piano', radios: 'radio', videos: 'video', kangaroos: 'kangaroo', tattoos: 'tattoo', golden: 'gold', wooden: 'wood', woolen: 'wool' }; // gold carrot = golden carrot
+  const IRREG = { ax: 'axe', axes: 'axe', oases: 'oasis', crises: 'crisis', theses: 'thesis', analyses: 'analysis', diagnoses: 'diagnosis', hypotheses: 'hypothesis', parentheses: 'parenthesis', quizzes: 'quiz', octopuses: 'octopus', dwarves: 'dwarf', mice: 'mouse', geese: 'goose', teeth: 'tooth', feet: 'foot', men: 'man', women: 'woman', children: 'child', people: 'person', oxen: 'ox', lice: 'louse', dice: 'die', cacti: 'cactus', fungi: 'fungus', octopi: 'octopus', wolves: 'wolf', knives: 'knife', wives: 'wife', lives: 'life', leaves: 'leaf', loaves: 'loaf', halves: 'half', shelves: 'shelf', calves: 'calf', elves: 'elf', thieves: 'thief', hooves: 'hoof', scarves: 'scarf', slushies: 'slushie', smoothies: 'smoothie', cookies: 'cookie', movies: 'movie', zombies: 'zombie', brownies: 'brownie', selfies: 'selfie', hippies: 'hippie', rookies: 'rookie', goalies: 'goalie', aunties: 'auntie', oreos: 'oreo', tacos: 'taco', photos: 'photo', pianos: 'piano', radios: 'radio', videos: 'video', kangaroos: 'kangaroo', tattoos: 'tattoo', golden: 'gold', wooden: 'wood', woolen: 'wool' }; // gold carrot = golden carrot
+  // plurals that plain rules get wrong: headaches (not "headach"), buses, taxis
+  const KEEP_E = /((?<![eo])ache|avalanche|quiche|niche|creche|cliche|douche|porsche|brioche|psyche|stache|axe|shoe|(?<!l)canoe|oboe|\baloe|\bfloe|[^aeiou]toe|\btoe|\bfoe|\bdoe|\bhoe|\broe)s$/;
+  const ADDS_ES = /(bus|virus|bonus|walrus|cactus|campus|circus|crocus|census|sinus|chorus|status|focus|genius|hibiscus|platypus|discus|abacus|stylus|nucleus|fetus|uterus|anus|lotus|caucus|callus|fungus|surplus|lens|\bgas|canvas|atlas|iris|trellis|christmas|bias|penis|clitoris|portcullis|mantis)es$/;
+  const PLURAL_IS = /(taxi|ski|kiwi|emoji|ferrari|lamborghini|maserati|bugatti|safari|bikini|martini|bellini|linguini|zucchini|panini|jacuzzi|salami|tsunami|alibi|rabbi|yeti|khaki|teriyaki|cannoli|ravioli|broccoli|semi|\bmini|corgi|yogi|jedi|israeli|pakistani|saudi|iraqi|wii|hawaii|graffiti|confetti|spaghetti|origami|nazi|pepperoni|macaroni|calamari|stromboli|chili|wasabi|calzoni|biscotti|okapi|tamagotchi|wifi|alkali|jalapeno|selfi|colibri|houdini|hibachi|kohlrabi|mai tai|bonsai|samurai|bao|bani|sari|timpani|combi)s$/;
+  const IE_WORDS = new Set(Object.values(IRREG).filter(w => w.endsWith('ie')));
   function singular(w) {
     if (IRREG[w]) return IRREG[w];
+    if (w.length > 4 && w.endsWith('ie') && !IE_WORDS.has(w)) return w.slice(0, -2) + 'y'; // hoodie, hoodies and hoody are one word
+    const ves = /^(.{2,})(wolves|shelves|knives|wives)$/.exec(w); if (ves) return ves[1] + IRREG[ves[2]];
     if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y';
+    if (KEEP_E.test(w) || PLURAL_IS.test(w)) return w.slice(0, -1);
+    if (ADDS_ES.test(w)) return w.slice(0, -2);
+    if (w.length > 4 && /[^tz]zes$/.test(w)) return w.slice(0, -1); // prizes, sizes, mazes
     if (w.length > 4 && /(ches|shes|xes|sses|zes|oes)$/.test(w)) return w.slice(0, -2);
     if (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') && !w.endsWith('us') && !w.endsWith('is')) return w.slice(0, -1);
     return w;
@@ -80,8 +90,9 @@
   // It counts how many prompts use each word: a rare one ("Konya") may well be a typo of something else ("Kenya").
   let VOCAB = null; const COMMON = 8, MC = new Set(), BANK = []; // MC: words used in Minecraft answers
   const plainWords = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
-  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); BANK.push(...qs); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); if (/minecraft/i.test(q.q)) for (const w of plainWords(q.a.join(' '))) MC.add(w); } }
-  const wordsOf = q => { if (!q._words) { q._words = new Set(); for (const s of q.a) for (const x of plainWords(s)) q._words.add(x); } return q._words; };
+  const textOf = q => q.text || q.a.join('\n'); // all the answers as one text
+  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); BANK.push(...qs); for (const q of qs) { plainWords(q.q).forEach(add); const ws = new Set(plainWords(textOf(q))); ws.forEach(add); if (/minecraft/i.test(q.q)) for (const w of ws) MC.add(w); } }
+  const wordsOf = q => { if (!q._words) { q._words = new Set(); for (const x of plainWords(textOf(q))) q._words.add(x); } return q._words; };
   // spelled right: used in this prompt's own answers, or in at least a few prompts (one lone use could be anything, like "asdf")
   const isWord = (w, q) => !VOCAB || w.length < 2 || /^\d+$/.test(w) || [w, singular(w), w + 's'].some(x => wordsOf(q).has(x) || VOCAB.get(x) >= (w.length < 4 ? COMMON : 3));
   const isCommon = w => w.length < 3 || /\d/.test(w) || (VOCAB && [w, singular(w), w + 's'].some(x => VOCAB.get(x) >= COMMON));
@@ -126,10 +137,13 @@
     return null;
   }
 
+  // "chad lol" and "ohio duh" are Chad and Ohio: asides at the end are dropped when the whole phrase is not an answer.
+  const ASIDE = /(\s(lol|lmao|lmfao|haha(ha)?|duh|bro|bruh|idk|obviously|obvi|unfortunately|honestly|probably|i guess|i think|of course|for sure))+$/;
+  const said = n => { const v = variants(n), t = n.replace(ASIDE, ''); return t && t !== n ? v.concat(variants(t)) : v; };
   function matchExact(q, input) {
     const n = norm(input); if (!n) return null;
     const { index } = parseAnswers(q);
-    for (const v of variants(n)) { const a = index.get(v); if (a) return { answer: a, exact: true, label: q._parsed.label.get(v) }; }
+    for (const v of said(n)) { const a = index.get(v); if (a) return { answer: a, exact: true, label: q._parsed.label.get(v) }; }
     return null;
   }
 
@@ -151,7 +165,7 @@
   // How a word sounds, roughly: "coolade" and "Kool-Aid" are both kl-d, "fazers" and "phasers" both fsrs.
   function sound(s) {
     let t = norm(s).replace(/ /g, ''); const first = /^[aeiou]/.test(t) ? 'a' : '';
-    t = t.replace(/^(kn|gn|pn)/, 'n').replace(/^wr/, 'r').replace(/^ps/, 's').replace(/tch/g, 'ch').replace(/sch/g, 'sk').replace(/ph/g, 'f').replace(/gh(?=t|$)/g, '').replace(/ck/g, 'k').replace(/[sc]h/g, '$').replace(/(t|s|c)i(?=on|al|ou)/g, '$')
+    t = t.replace(/^(kn|gn|pn)/, 'n').replace(/^wr/, 'r').replace(/^ps/, 's').replace(/tch/g, 'ch').replace(/sch/g, 'sk').replace(/ph/g, 'f').replace(/gh(?=t|$)/g, '').replace(/ck/g, 'k').replace(/ch(?=[lrm]|or)/g, 'k').replace(/[sc]h/g, '$').replace(/(t|s|c)i(?=on|al|ou)/g, '$')
       .replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's').replace(/dg|j|g(?=[eiy])/g, 'j').replace(/mb$/, 'm');
     return first + t.replace(/[aeiouyhw]/g, '').replace(/(.)\1+/g, '$1');
   }
@@ -232,7 +246,7 @@
   function termWords(words) {
     const hit = new Set(), W = words.map(singular), pairs = words.slice(1).map((w, i) => `${words[i].slice(0, 12)}\\w*\\W+${w.slice(0, 12)}`);
     const near = new RegExp(`(^|\\W)(${pairs.join('|')})`, 'i'), done = new Set();
-    for (const q of BANK) for (const raw of q.a) {
+    for (const q of BANK) if (near.test(textOf(q))) for (const raw of textOf(q).split('\n')) {
       if (!near.test(raw)) continue;
       for (const part of raw.split('|')) {
         const t = norm(part).split(' ').map(singular); if (t.length < 2 || done.has(t.join(' '))) continue; done.add(t.join(' '));

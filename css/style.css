@@ -1069,3 +1069,8 @@ body.locked .dock .answer-row, body.locked .dock .under-row { display: none; }
 .panel-reveal[data-tier="none"] .reveal-answer { position: fixed; left: 50%; top: 92px; width: max-content; max-width: min(86vw, 900px); margin: 0; transform: translateX(-50%); padding: 10px 18px 12px; background: #151a2b; color: #fff; opacity: .5; font-size: 40px !important; line-height: 38px !important; text-align: center; pointer-events: none; }
 .lane.missed .ln-card { background: #0d101b; color: #fff; text-shadow: none; } .lane.missed .ln-foot { position: absolute; top: 100%; } .lane.missed .ln-pts { background: #0d101b; padding: 0 6px; color: #fff; }
 .panel-reveal[data-tier="none"] .reveal-answer:empty { display: none; }
+
+/* the answers are still coming in and something is waiting for them */
+.loading-note { display: none; position: fixed; left: 50%; bottom: 9%; transform: translateX(-50%); z-index: 80; padding: 10px 18px; background: #121a30; color: #dfe8ff; letter-spacing: .28em; font-size: 14px; animation: loadnote 1s steps(2) infinite; }
+body.loading .loading-note { display: block; }
+@keyframes loadnote { 50% { opacity: .45; } }

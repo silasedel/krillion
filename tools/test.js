@@ -3,8 +3,8 @@
 // wrong answers must not match, and daily selection must be stable and unique.
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const M = require('../js/match.js');
-const ctx = { window: {} }; ctx.window.KRILLION = { questions: [], add(l) { this.questions.push(...l); } }; ctx.KRILLION = ctx.window.KRILLION;
-vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'data', 'questions.bundle.js'), 'utf8'), ctx);
+const ctx = {}; ctx.window = ctx; vm.createContext(ctx);
+for (const f of ['js/db.js', 'data/questions.bundle.js', 'data/answers.bundle.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);
 const QS = ctx.KRILLION.questions;
 let fails = 0, checks = 0; const fail = m => { fails++; if (fails <= 40) console.log('FAIL', m); };
 for (const q of QS) {

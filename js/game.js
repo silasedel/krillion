@@ -311,7 +311,7 @@
     const m = window.Match.matchExact(curQ(), val);
     if (m) return accept(m.answer, typed, m.label && m.label !== m.answer.name ? m.label : undefined); // show the name they used
     const mc = window.Match.matchContained(curQ(), val);
-    if (mc) return accept(mc.answer, typed, titleCase(val));
+    if (mc) return accept(mc.answer, typed, titleCase(val), mc.detail);
     const sg = window.Match.suggest(curQ(), val);
     if (sg) {
       // fill the correction into the box; submitting again confirms it, editing cancels it
@@ -337,9 +337,9 @@
   let pendingSuggest = null;
   function clearSuggest() { pendingSuggest = null; $('#suggest-box').hidden = true; }
   const titleCase = s => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  function accept(ans, input, display) {
+  function accept(ans, input, display, detail) {
     clearSuggest();
-    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: pointsOf(ans) });
+    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: detail > 1 ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, detail)) : pointsOf(ans) });
     const t = tierOf(ans.score);
     // display: what the player typed when it was a longer phrase containing a valid answer
     G.results[G.idx] = { id: G.ids[G.idx], answer: display || ans.name, matched: ans.name, input, score: ans.score, tries: G.tries.slice() };
@@ -365,7 +365,7 @@
     if (val) { // out of time: a misspelling is corrected for them, the same way as when they submit it
       needVocab(); clearSuggest();
       const m = window.Match.matchExact(curQ(), val); if (m) return accept(m.answer, val, m.label && m.label !== m.answer.name ? m.label : undefined);
-      const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val));
+      const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), mc.detail);
       const sg = window.Match.suggest(curQ(), val), fix = sg && sg.typo && sg.label;
       if (fix) { const x = window.Match.matchExact(curQ(), fix); if (x) return accept(x.answer, val, x.label && x.label !== x.answer.name ? x.label : undefined); }
       if (!G.tries.includes(val)) G.tries.push(val);

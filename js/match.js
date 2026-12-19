@@ -19,7 +19,7 @@
       .replace(/\s+/g, ' ').trim()
       .split(' ').map(w => WORD_SUBS[w] || w).join(' ');
   }
-  const IRREG = { mice: 'mouse', geese: 'goose', teeth: 'tooth', feet: 'foot', men: 'man', women: 'woman', children: 'child', people: 'person', oxen: 'ox', lice: 'louse', dice: 'die', cacti: 'cactus', fungi: 'fungus', octopi: 'octopus', wolves: 'wolf', knives: 'knife', wives: 'wife', lives: 'life', leaves: 'leaf', loaves: 'loaf', halves: 'half', shelves: 'shelf', calves: 'calf', elves: 'elf', thieves: 'thief', hooves: 'hoof', scarves: 'scarf', slushies: 'slushie', smoothies: 'smoothie', cookies: 'cookie', movies: 'movie', zombies: 'zombie', brownies: 'brownie', selfies: 'selfie', hippies: 'hippie', rookies: 'rookie', goalies: 'goalie', aunties: 'auntie', oreos: 'oreo', tacos: 'taco', photos: 'photo', pianos: 'piano', radios: 'radio', videos: 'video', kangaroos: 'kangaroo', tattoos: 'tattoo' };
+  const IRREG = { mice: 'mouse', geese: 'goose', teeth: 'tooth', feet: 'foot', men: 'man', women: 'woman', children: 'child', people: 'person', oxen: 'ox', lice: 'louse', dice: 'die', cacti: 'cactus', fungi: 'fungus', octopi: 'octopus', wolves: 'wolf', knives: 'knife', wives: 'wife', lives: 'life', leaves: 'leaf', loaves: 'loaf', halves: 'half', shelves: 'shelf', calves: 'calf', elves: 'elf', thieves: 'thief', hooves: 'hoof', scarves: 'scarf', slushies: 'slushie', smoothies: 'smoothie', cookies: 'cookie', movies: 'movie', zombies: 'zombie', brownies: 'brownie', selfies: 'selfie', hippies: 'hippie', rookies: 'rookie', goalies: 'goalie', aunties: 'auntie', oreos: 'oreo', tacos: 'taco', photos: 'photo', pianos: 'piano', radios: 'radio', videos: 'video', kangaroos: 'kangaroo', tattoos: 'tattoo', golden: 'gold', wooden: 'wood', woolen: 'wool' }; // gold carrot = golden carrot
   function singular(w) {
     if (IRREG[w]) return IRREG[w];
     if (w.length > 4 && w.endsWith('ies')) return w.slice(0, -3) + 'y';
@@ -78,9 +78,9 @@
 
   // Every correctly spelled word in the bank. Phrases and suggestions are checked against it, so a typo never counts.
   // It counts how many prompts use each word: a rare one ("Konya") may well be a typo of something else ("Kenya").
-  let VOCAB = null; const COMMON = 8;
+  let VOCAB = null; const COMMON = 8, MC = new Set(); // MC: words used in Minecraft answers
   const plainWords = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
-  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); } }
+  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); if (/minecraft/i.test(q.q)) for (const w of plainWords(q.a.join(' '))) MC.add(w); } }
   const wordsOf = q => { if (!q._words) { q._words = new Set(); for (const s of q.a) for (const x of plainWords(s)) q._words.add(x); } return q._words; };
   // spelled right: used in this prompt's own answers, or in at least a few prompts (one lone use could be anything, like "asdf")
   const isWord = (w, q) => !VOCAB || w.length < 2 || /^\d+$/.test(w) || [w, singular(w), w + 's'].some(x => wordsOf(q).has(x) || VOCAB.get(x) >= (w.length < 4 ? COMMON : 3));
@@ -160,6 +160,7 @@
       }
     }
     if (best && !(real && tie)) return { answer: best[1], label: best[2], typo: !real };
+    const inside = !bad.length && contained(q, input)[0]; if (inside) return { answer: inside.ans, label: label.get(inside.k) || inside.ans.name, typo: false };
     // part of a longer name: its start ("tyrann" -> Tyrannosaurus) or one of its words ("corvette" -> Chevrolet Corvette)
     const part = new Map(); const consider = (ans, cost, k) => { const cur = part.get(ans); if (!cur || cost < cur[0]) part.set(ans, [cost, k]); };
     if (flat.length >= 4) for (const [k, ans] of keys) {
@@ -174,41 +175,33 @@
     return { answer: ranked[0][0], label: label.get(ranked[0][1][1]) || ranked[0][0].name, typo: false };
   }
 
-  // An answer phrase that CONTAINS one valid answer counts as that answer ("lemon gatorade" -> Lemon).
-  // Guardrails: the contained answer is >= 4 letters, sits on word boundaries, the extra words are few,
-  // and only one distinct answer is contained (so typing several answers at once doesn't work).
-  const NAMING_WORDS = new Set(['state', 'city', 'county', 'island', 'islands', 'river', 'lake', 'mountain', 'mountains', 'street', 'avenue', 'park', 'records', 'studios', 'games', 'entertainment', 'inc', 'corp', 'company', 'co', 'fc', 'united', 'jr', 'sr', 'ii', 'iii', 'iv', 'tech', 'district', 'province', 'territory', 'bay', 'beach', 'airport', 'station', 'stadium', 'arena', 'museum', 'hospital', 'church', 'cathedral', 'bridge', 'tower', 'mall']);
-  function matchContained(q, input) {
-    // place names are proper nouns: 'New Mexico' must not count as Mexico, so geography never uses phrase matching
-    if (q.pack === 'geography') return null;
-    const n0 = norm(input); if (!n0 || !n0.includes(' ')) return null;
-    const words = n0.split(' ');
-    if (!words.every(w => isWord(w, q))) return null; // misspelled or made-up words: see suggest()
-    const forms = [n0, words.map(singular).join(' ')];
-    const { keys } = parseAnswers(q);
-    const hits = new Map();
-    for (const [k, ans] of keys) {
-      if (k.length < 3) continue;
-      if (k === n0) continue;
-      const re = new RegExp('(^| )' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '( |$)');
-      if (!forms.some(f => re.test(f))) continue;
-      const extra = words.length - k.split(' ').length;
-      // "Penn State", "Kansas City", "Georgia Tech": a naming word after the answer makes it a different thing
-      const after = forms[0].split(new RegExp('(?:^| )' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?: |$)'))[1] || '';
-      if (after && after.split(' ').some(w => NAMING_WORDS.has(w))) continue;
-      if (extra < 1 || extra > 4 || (k.length < 4 && extra > 2)) continue;
-      const cur = hits.get(ans); if (!cur || k.length > cur.length) hits.set(ans, k);
+  // A longer phrase counts as an answer when that answer is the thing it names, with extra detail around it:
+  // "green apple" is an apple, "hoe with silk touch" is a hoe. "apple pie" is not an apple, and "silk touch diamond
+  // hoe" is not a diamond: those only get a "did you mean" (see suggest).
+  const LINK = /^(with|without|of|in|on|for|from|at|to|and|or|near|by|that|who|which|inside|under|over)$/;
+  const MATERIAL = /\b(wood|stone|iron|gold|diamond|netherite|copper|leather|chainmail)\b/g; // a diamond hoe is not an iron hoe
+  const otherMaterial = (words, k, name) => { const has = t => norm(t).replace(/\b(gold|wood)en\b/g, '$1').match(MATERIAL) || [], said = has(words.join(' ')), is = has(name); return said.length && is.length && !has(k).length && !is.some(m => said.includes(m)); };
+  function contained(q, input) { // [answer, key, named?] for every answer inside the phrase
+    if (q.pack === 'geography') return []; // proper nouns: "New Mexico" is not Mexico
+    const n0 = norm(input), words = n0.split(' '); if (words.length < 2 || words.length > 9 || !words.every(w => isWord(w, q))) return [];
+    const forms = [words, words.map(singular)], at = words.findIndex((w, i) => i && LINK.test(w)), head = at < 0 ? words.length : at;
+    const ends = new Set([head]); if (at > 0 && /^(of|and|or)$/.test(words[at])) ends.add(words.length); // "cup of coffee" is also coffee
+    const { index } = parseAnswers(q), out = [];
+    for (let i = 0; i < words.length; i++) for (let j = i + 1; j <= words.length; j++) {
+      if (j - i === words.length) continue;
+      for (const f of forms) { const k = f.slice(i, j).join(' '), ans = k.length > 2 && index.get(k); if (ans && !(/minecraft/i.test(q.q) && otherMaterial(words, k, ans.name))) { out.push({ ans, k, named: ends.has(j), rest: [...words.slice(0, i), ...words.slice(j)] }); break; } }
     }
-    if (!hits.size) return null;
-    // several answers inside one phrase: the head noun usually comes last ("lemon gatorade" -> Gatorade),
-    // otherwise take the longest match
-    const ends = (k) => forms.some(f => f.endsWith(' ' + k) || f === k);
-    const ranked = [...hits.entries()].sort((a, b) => (ends(b[1]) - ends(a[1])) || (b[1].length - a[1].length));
-    return { answer: ranked[0][0], contained: true };
+    return out.sort((x, y) => y.named - x.named || y.k.length - x.k.length);
   }
-
-  // Extra words around an answer ("guava juice" for a fruit) never make it worth more than the answer itself.
-  const containedScore = score => score;
+  function matchContained(q, input) {
+    const c = contained(q, input)[0]; if (!c || !c.named || c.rest.length > 4) return null;
+    // real detail: words this prompt's answers use, that are not answers themselves; in Minecraft any game word ("silk touch diamond")
+    const detail = c.rest.filter(w => w.length > 2 && !LINK.test(w) && (/minecraft/i.test(q.q) ? MC.has(w) && !/^(minecraft|the|your|and)$/.test(w) : wordsOf(q).has(w) && !q._parsed.index.has(w))).length;
+    return { answer: c.ans, contained: true, detail };
+  }
+  // The goal is to be niche. Two or more words of real detail make a specific answer much rarer than the plain one:
+  // a hoe is a Schooler, a silk touch diamond hoe is a Deep Cut. The most obvious answers climb to Rare. Filler adds nothing.
+  const containedScore = (score, detail = 0) => detail < 2 || score >= 85 ? score : score >= 30 ? 85 : 60;
 
   const api = { TIERS, tierOf, norm, match, matchExact, matchContained, containedScore, suggest, addVocab, parseAnswers, variants };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Match = api;

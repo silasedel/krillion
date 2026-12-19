@@ -8,7 +8,8 @@
   const { TIERS, tierOf, match, parseAnswers } = window.Match;
 
   // tier icons in their natural colors (Too Clever borrows the fish, tinted green)
-  const ICON_SPR = { plankton: ['bubbles'], clever: ['fish2', '~#88bfe0'], schooler: ['fish2'], rare: ['squidIcon'], deep: ['angler'], million: ['shrimpGold'] };
+  const BIG_ICON = { plankton: 'bubblesBig', schooler: 'fishBig', rare: 'squidBig', deep: 'anglerBig', million: 'shrimp' }; // 2 px per CSS px
+  const ICON_SPR = { plankton: ['bubbles'], schooler: ['fish2'], rare: ['squidIcon'], deep: ['angler'], million: ['shrimpIcon'] };
   ICON_SPR.none = ['silhouette', '#4a5b72'];
   const READ_MS = 3000, ANSWER_MS = 25000, PER_GAME = 7, MAX_SCORE = 700;
   const EPOCH = '2026-09-01'; // Daily Dive #1
@@ -41,6 +42,10 @@
   const isVague = q => /^(name|give) (something|anything|a thing|an object|an item)\b/i.test(q.q);
   const FALLBACK = { easy: ['easy', 'medium', 'hard'], medium: ['medium', 'easy', 'hard'], hard: ['hard', 'medium', 'easy'] };
   const BY_ID = new Map(QS.map(q => [q.id, q]));
+  // The 1,000 prompts in play (data/pool.js). The others stay only so past dailies and old dive logs keep working.
+  const IN_POOL = new Set(window.KRILLION.pool || QS.map(q => q.id));
+  const POOL = QS.filter(q => IN_POOL.has(q.id));
+  const LEGACY = QS.filter(q => !q.id.startsWith('new-')); // what past dailies were drawn from
   // Minecraft and horse prompts count as their own topics, including the older ones filed under other packs.
   const HORSE_IDS = new Set(['sci-0149', 'spo-0062', 'spo-0063']);
   QS.forEach(q => { q.topic = /\bminecraft\b/i.test(q.q) ? 'minecraft' : HORSE_IDS.has(q.id) ? 'horses' : q.pack; });
@@ -65,17 +70,18 @@
   // ---------- daily selection (deterministic, same for everyone) ----------
   const packOrderCache = {};
   function packOrder(p) {
-    if (!packOrderCache[p]) packOrderCache[p] = shuffle(QS.filter(q => q.pack === p), rng(strHash('krillion-pack-v1-' + p)));
+    if (!packOrderCache[p]) packOrderCache[p] = shuffle(LEGACY.filter(q => q.pack === p), rng(strHash('krillion-pack-v1-' + p)));
     return packOrderCache[p];
   }
   // Daily & Unlimited draw each prompt's topic at random with these weights: thinking topics lead,
   // entertainment trails, and any dive can come out science-heavy, geography-heavy or mixed.
   const WEIGHTS = { science: 3, geography: 2.6, general: 2, language: 1.4, fun: 1.3, sports: 0.9, gaming: 0.9, pop: 0.9, music: 0.6, movies: 0.45 };
-  // From this date on (and in Unlimited and multiplayer right away) Minecraft and horses are topics too, each
-  // about 25% likelier than the average topic. Earlier dailies keep the old draw, so past dives never change.
-  const TOPICS_FROM = '2026-12-20';
-  const TOPIC_WEIGHTS = { ...WEIGHTS, minecraft: 1.85, horses: 1.85 };
+  // From this date on (and in Unlimited and multiplayer right away) prompts come from the 1,000-prompt pool.
+  // Minecraft and horses are each about 25% likelier than the average topic. Earlier dailies never change.
+  const POOL_FROM = '2026-12-19';
+  const TOPIC_WEIGHTS = { fun: 3.4, general: 2.4, science: 1.5, language: 1.2, sports: 1, pop: 1.1, geography: 0.9, movies: 0.7, gaming: 0.5, music: 0.5, minecraft: 1.65, horses: 1.65 };
   const CAPPED = ['minecraft', 'horses']; // at most two of each per dive
+  const MAX_VAGUE = 4; // "Name something…" prompts per dive
   function pickPack(rand, exclude, weights = WEIGHTS) {
     const opts = Object.entries(weights).filter(([p]) => !exclude.has(p));
     let x = rand() * opts.reduce((n, [, w]) => n + w, 0);
@@ -98,14 +104,14 @@
   function seriesIds(seed, n) {
     let c = seriesCache.get(seed);
     if (!c) seriesCache.set(seed, c = { r: rng(strHash(seed)), topics: {}, dives: [] });
-    const topic = t => c.topics[t] || (c.topics[t] = { at: 0, qs: shuffle(QS.filter(q => q.topic === t && casualOK(q)), rng(strHash(seed + '|' + t))) });
+    const topic = t => c.topics[t] || (c.topics[t] = { at: 0, qs: shuffle(POOL.filter(q => q.topic === t), rng(strHash(seed + '|' + t))) });
     while (c.dives.length < n) {
-      const allowVague = c.dives.length % 3 === 0, picks = [];
+      const picks = [];
       for (let tries = 0; picks.length < PER_GAME && tries < 200; tries++) {
         const T = topic(pickPack(c.r, fullTopics(picks), TOPIC_WEIGHTS));
         for (let k = 0; k < T.qs.length; k++) {
           const q = T.qs[(T.at + k) % T.qs.length];
-          if (picks.includes(q) || (isVague(q) && (!allowVague || picks.some(isVague)))) continue;
+          if (picks.includes(q) || (isVague(q) && picks.filter(isVague).length >= MAX_VAGUE)) continue;
           picks.push(q); T.at = (T.at + k + 1) % T.qs.length; break;
         }
       }
@@ -115,7 +121,7 @@
   }
 
   function dailyIds(key) {
-    if (key >= TOPICS_FROM) return seriesIds('krillion-daily-v4', Math.round((parseKey(key) - parseKey(TOPICS_FROM)) / 86400000) + 1);
+    if (key >= POOL_FROM) return seriesIds('krillion-daily-v5', Math.round((parseKey(key) - parseKey(POOL_FROM)) / 86400000) + 1);
     const d = Math.max(0, dayIndex(key));
     const r = rng(strHash('krillion-daily-v3-' + key));
     const allowVague = d % 3 === 0; // "Name something that…" at most one, on some days only
@@ -131,12 +137,12 @@
         if (casualOK(c) && !picks.includes(c) && !(vagueBlocked && isVague(c))) { picks.push(c); used.set(p, n + 1); break; }
       }
     }
-    let k = 0; while (picks.length < PER_GAME && k < QS.length) { const q = QS[(d * 7 + k++) % QS.length]; if (!picks.includes(q) && casualOK(q)) picks.push(q); }
+    let k = 0; while (picks.length < PER_GAME && k < LEGACY.length) { const q = LEGACY[(d * 7 + k++) % LEGACY.length]; if (!picks.includes(q) && casualOK(q)) picks.push(q); }
     return picks.map(q => q.id);
   }
   function randomIds(pack) {
     const recent = new Set(store.recent);
-    let pool = QS.filter(q => !pack || inPack(q, pack));
+    let pool = POOL.filter(q => !pack || inPack(q, pack));
     let fresh = pool.filter(q => !recent.has(q.id));
     if (fresh.length < PER_GAME * 4) { // most seen: prefer the least recently played
       const pos = new Map(store.recent.map((id, i) => [id, i]));
@@ -146,8 +152,7 @@
     if (pack) {
       for (const want of PACK_MIX) { for (const w of FALLBACK[want]) { const q = sh.find(x => x.diff === w && !picks.includes(x)); if (q) { picks.push(q); break; } } }
     } else {
-      const allowVague = Math.random() < 1 / 3; // "Name something that…" only in about a third of dives
-      const ok = x => casualOK(x) && !picks.includes(x) && !(isVague(x) && (!allowVague || picks.some(isVague)));
+      const ok = x => !picks.includes(x) && !(isVague(x) && picks.filter(isVague).length >= MAX_VAGUE);
       for (let tries = 0; picks.length < PER_GAME && tries < 60; tries++) {
         const p = pickPack(Math.random, fullTopics(picks), TOPIC_WEIGHTS);
         const q = sh.find(x => x.topic === p && ok(x)); if (q) picks.push(q);
@@ -173,7 +178,7 @@
 
   function newGame(mode, key) {
     const m = mode === 'multi' ? parseInvite(key) : null;
-    const ids = m ? seriesIds('krillion-match-v1-' + m.code, m.round) : mode === 'daily' || mode === 'archive' ? dailyIds(key) : randomIds(mode === 'pack' ? key : null);
+    const ids = m ? seriesIds('krillion-match-v2-' + m.code, m.round) : mode === 'daily' || mode === 'archive' ? dailyIds(key) : randomIds(mode === 'pack' ? key : null);
     return { mode, key, ids, idx: 0, results: [], score: 0, depth: 0, phase: 'answering', phaseEnd: Date.now() + ANSWER_MS, input: '', tries: [], startedAt: Date.now() };
   }
   const oneShot = () => G && (G.mode === 'daily' || G.mode === 'multi'); // one scored attempt: no restart, no pausing
@@ -186,7 +191,7 @@
       key = todayKey();
       if (store.daily[key]) { return showResults(store.daily[key]); }
     }
-    if (mode === 'multi') { const e = matchEntry(key); if (e) return showResults(e); }
+    if (mode === 'multi') { const e = matchEntry(key); if (e) return showResults(e); lastDive = null; }
     G = newGame(mode, key);
     store.active = G; save();
     Sound.start();
@@ -196,15 +201,16 @@
     syncMatch();
   }
 
-  const INTRO_MS = 2200;
+  const INTRO_MS = 2200, MULTI_INTRO_MS = 3400;
   function beginQuestion(i, fresh) {
-    G.idx = i; G.input = ''; G.tries = [];
+    G.idx = i; G.input = ''; G.tries = []; G.ready = false;
+    const INTRO = G.mode === 'multi' ? MULTI_INTRO_MS : INTRO_MS;
     if (fresh) { // first prompt: the shrimp dives off the boat before the clock starts
-      G.phase = 'intro'; G.phaseEnd = Date.now() + INTRO_MS;
+      G.phase = 'intro'; G.phaseEnd = Date.now() + INTRO;
       Ocean.setView('intro', true); Ocean.setShrimpX(0.8);
-      Ocean.setDepth(-250, { instant: true }); Ocean.setDepth(-180, { duration: INTRO_MS - 200 });
+      Ocean.setDepth(-250, { instant: true }); Ocean.setDepth(-180, { duration: INTRO - 200 });
     } else { G.phase = 'answering'; G.phaseEnd = Date.now() + ANSWER_MS; Sound.go(); }
-    save(); renderQuestion();
+    save(); renderQuestion(); if (G.mode === 'multi') publishMe();
   }
 
   function setPhase(p, ms) { G.phase = p; G.phaseEnd = ms ? Date.now() + ms : 0; save(); }
@@ -227,7 +233,7 @@
       $('#timer').classList.toggle('urgent', urgent); $('#time-fill').classList.toggle('urgent', urgent);
       if (sec !== lastTickSec && urgent && sec > 0) { lastTickSec = sec; Sound.tick(true); }
       if (left <= 0) timeUp();
-    }
+    } else if (G.phase === 'locked') tickLocked(now); else if (G.phase === 'race') tickRace(now);
   }
 
   function submit() {
@@ -271,22 +277,23 @@
     store.tiers[ans.score] = (store.tiers[ans.score] || 0) + 1;
     Sound.correct(ans.score);
     syncMatch();
-    sink();
+    if (G.mode === 'multi') lockIn(); else sink();
   }
 
   function miss(reason) {
     G.results[G.idx] = { id: G.ids[G.idx], answer: null, input: G.tries[G.tries.length - 1] || '', score: 0, tries: G.tries.slice(), reason };
-    setPhase('reveal'); save();
     syncMatch();
     Sound.miss();
+    if (G.mode === 'multi') return lockIn();
+    setPhase('reveal');
     renderReveal(true);
   }
 
   function timeUp() {
     if (!G || G.phase !== 'answering') return;
     const val = ($('#answer').value || G.input || '').trim();
-    if (pendingSuggest && val && window.Match.norm(val) === pendingSuggest.n) { const sa = pendingSuggest.answer; clearSuggest(); return accept(sa, val); }
-    if (val) { const m = match(curQ(), val); if (m) return accept(m.answer, val); const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), window.Match.containedScore(mc.answer.score)); if (!G.tries.includes(val)) G.tries.push(val); }
+    if (pendingSuggest && val && window.Match.norm(val) === pendingSuggest.n) { const sa = pendingSuggest.answer, lb = pendingSuggest.label; clearSuggest(); return accept(sa, val, lb !== sa.name ? lb : undefined); }
+    if (val) { const m = match(curQ(), val); if (m) return accept(m.answer, val, m.label && m.label !== m.answer.name ? m.label : undefined); const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), window.Match.containedScore(mc.answer.score)); if (!G.tries.includes(val)) G.tries.push(val); }
     miss('time');
   }
   function skip() { if (G && G.phase === 'answering') miss('skip'); else if (G && G.phase === 'reading') { setPhase('answering', ANSWER_MS); renderPhase(); } }
@@ -303,7 +310,8 @@
     if (G.mode === 'archive') { const a = store.archive[G.key] || { best: 0, plays: 0 }; a.plays++; a.best = Math.max(a.best, entry.score); store.archive[G.key] = a; entry.dayNo = dayIndex(G.key) + 1; }
     store.history.push(entry); if (store.history.length > 400) store.history.splice(0, store.history.length - 400);
     store.recent = [...store.recent.filter(id => !G.ids.includes(id)), ...G.ids].slice(-600);
-    store.active = null; G = null; recordMatch(entry); save();
+    if (G.mode === 'multi') lastDive = { r: parseInvite(G.key).round, q: PER_GAME, ph: 'done', p: entry.results.map(r => r.score), a: entry.results.map(r => r.answer || '') };
+    store.active = null; G = null; hideRace(); recordMatch(entry); save();
     if (silent) return;
     Sound.finish();
     showResults(entry, true);
@@ -311,13 +319,13 @@
 
   function abandon(silent) {
     if (!G) return;
-    if (G.phase !== 'reveal') { G.results[G.idx] = G.results[G.idx] || { id: G.ids[G.idx], answer: null, input: '', score: 0, tries: G.tries.slice(), reason: 'surfaced' }; }
+    if (!G.results[G.idx]) { G.results[G.idx] = G.results[G.idx] || { id: G.ids[G.idx], answer: null, input: '', score: 0, tries: G.tries.slice(), reason: 'surfaced' }; }
     finish(silent);
   }
   // Throw away a practice dive (Unlimited / Pack / Archive) without recording it.
   function discardDive() { store.active = null; G = null; save(); Ocean.setDepth(0, { instant: true }); }
   const DAILY_LEAVE = "Leave today's Daily Dive? You only get one attempt a day, so it ends now and scores what you have so far.";
-  const MATCH_LEAVE = 'Leave this match dive? Everyone gets one attempt per round, so it ends now and scores what you have so far.';
+  const MATCH_LEAVE = 'Leave this match dive? Everyone gets one attempt per round, so yours ends now with the score you have so far.';
   // Leave the current dive (confirming when needed), then run fn.
   function leaveThen(fn) {
     if (!G) return fn();
@@ -352,11 +360,10 @@
   }
   function updateTitle() {
     const k = todayKey(); const done = store.daily[k];
-    $('#begin-label').textContent = G ? 'RESUME DESCENT' : done ? "TODAY'S DIVE LOG" : 'BEGIN DESCENT';
+    $('#begin-label').textContent = G ? 'RESUME DESCENT' : done ? 'DAILY DIVE - COMPLETED' : 'BEGIN DESCENT';
     const streak = streaks().current;
-    $('#daily-note').innerHTML = done
-      ? `DIVE #${dayIndex(k) + 1} · <b>${done.score}</b> PTS · NEXT <b class="cd">${hms(msToMidnight())}</b>`
-      : `DIVE #${dayIndex(k) + 1}${streak ? ` · STREAK <b>${streak}</b>` : ''}`;
+    $('#daily-note').textContent = `DIVE #${dayIndex(k) + 1}`;
+    $('#daily-note').title = done ? `${done.score} points` : streak ? `${streak} day streak` : '';
   }
 
   function showGame(fromTitle) {
@@ -388,7 +395,7 @@
     clearSuggest(); $('#feedback').textContent = ''; $('#feedback').className = 'feedback';
     renderTries(); renderHud(); lastTickSec = -1;
     if (G.phase === 'sinking') { Ocean.setDepth(G.depth, { instant: true }); setPhase('reveal'); }
-    if (G.phase === 'reveal') renderReveal(false); else renderPhase();
+    if (G.phase === 'reveal') renderReveal(false); else if (G.phase === 'race') renderRace(false); else renderPhase();
   }
   function renderTries() {
     const ul = $('#tried'); ul.innerHTML = '';
@@ -397,18 +404,20 @@
 
   function renderPhase() {
     const ask = $('#phase-ask'), rev = $('#phase-reveal');
-    ask.hidden = false; rev.hidden = true;
-    const reading = G.phase === 'reading' || G.phase === 'intro';
+    ask.hidden = false; rev.hidden = true; Ocean.hideShrimp(false);
+    hideRace();
+    const reading = G.phase === 'reading' || G.phase === 'intro', locked = G.phase === 'locked';
+    document.body.classList.toggle('locked', locked); $('#lock-box').hidden = !locked;
     document.body.classList.toggle('intro', G.phase === 'intro');
-    $('#answer').disabled = reading; $('#btn-dive').disabled = reading;
+    $('#answer').disabled = $('#btn-dive').disabled = reading || locked; if (locked) renderLocked();
     $('#btn-skip').textContent = 'SKIP ▸▸';
-    if (!reading) { const inp = $('#answer'); setTimeout(() => inp.focus({ preventScroll: true }), 30); }
+    if (!reading && !locked) { const inp = $('#answer'); setTimeout(() => inp.focus({ preventScroll: true }), 30); }
     tick();
   }
 
   function renderReveal(animate) {
     const q = curQ(); const r = G.results[G.idx];
-    $('#phase-ask').hidden = true; const rev = $('#phase-reveal'); rev.hidden = false;
+    $('#phase-ask').hidden = true; const rev = $('#phase-reveal'); rev.hidden = false; Ocean.hideShrimp(true);
     rev.classList.remove('pop'); void rev.offsetWidth; rev.classList.add('pop');
     const { list } = parseAnswers(q);
     const t = r.score ? tierOf(r.score) : null;
@@ -425,8 +434,8 @@
       $('#reveal-pts').innerHTML = `<span class="pts">+0 PTS</span> <span class="dot">·</span> no descent`;
       $('#reveal-blurb').textContent = r.reason === 'skip' ? 'Skipped. Every answer is in the dive log at the end.' : 'No catch this time.';
     }
-    $('#btn-descend').innerHTML = G.idx < PER_GAME - 1 ? 'DESCEND <span class="tri">▼</span>' : 'SURFACE <span class="tri">▲</span>';
-    drawTierIcon(t ? t.key : null); renderStandings();
+    $('#btn-descend').innerHTML = G.idx < PER_GAME - 1 ? 'DESCEND <i class="dn"></i>' : 'SURFACE <i class="dn" style="transform:scaleY(-1)"></i>';
+    drawTierIcon(t ? t.key : null);
     document.body.classList.remove('intro');
     renderHud(); if (G.idx === PER_GAME - 1) $('#pips').dataset.label = 'DIVE COMPLETE';
     $('#btn-descend').disabled = false;
@@ -434,18 +443,21 @@
   }
 
   // DESCEND: the answer, in its rarity color, is dragged down with the shrimp.
-  let sinkTimer = null;
+  let sinkTimer = null, sinkT0 = 0;
   function sink() {
     const r = G.results[G.idx]; const t = tierOf(r.score);
     setPhase('sinking');
     $('#phase-reveal').hidden = true; $('#phase-ask').hidden = false;
     $('#answer').disabled = true;
-    const box = $('#sink'); box.style.setProperty('--tc', t.color);
+    const box = $('#sink'); box.style.setProperty('--tc', t.color); sinkT0 = performance.now();
+    const dark = r.score >= 85; Ocean.setDark(dark); document.body.classList.toggle('sink-dark', dark);
+    $$('#tier-lines .tl').forEach(el => el.classList.remove('passed'));
     $('#sink-text').textContent = `“${r.answer}”`;
     $('#sink-tag').innerHTML = `${iconImg(t.key, 'pix tag-ico')}<span>${t.name.toUpperCase()} · ${r.score}</span>`;
     box.hidden = false; box.classList.remove('go'); void box.offsetWidth; box.classList.add('go');
     document.body.classList.add('sinking');
-    Ocean.setShrimpX(0.5);
+    Ocean.setShrimpX(0.5 + 56 / window.innerWidth, true); // the mockup's spot: just right of the card
+    setTimeout(() => { if (!box.hidden) Ocean.splash(window.innerWidth / 2, lineY(), box.firstElementChild.offsetWidth); }, 180);
     const reduced = store.settings.motion === 'reduced';
     const dur = reduced ? 0 : 1500 + t.depth * 1.9;
     setTimeout(() => {
@@ -455,9 +467,11 @@
     clearTimeout(sinkTimer);
     sinkTimer = setTimeout(afterSink, (reduced ? 300 : 450 + dur + 450));
   }
+  // the dashed line this answer started from, level with the bottom of the shrimp
+  const lineY = () => Ocean.depthToScreenY(G ? G.sinkFrom || 0 : 0) + 16;
   function afterSink() {
     clearTimeout(sinkTimer);
-    $('#sink').hidden = true; document.body.classList.remove('sinking');
+    $('#sink').hidden = true; document.body.classList.remove('sinking', 'sink-dark'); Ocean.setDark(false);
     Ocean.setShrimpX(null);
     if (!G || G.phase !== 'sinking') return;
     setPhase('reveal'); renderReveal(true);
@@ -486,9 +500,12 @@
       }
       // rarity threshold lines below where this answer started sinking
       if (G && document.body.classList.contains('sinking')) {
+        $('#sink-start').style.transform = `translateY(${Math.round(lineY())}px)`;
         for (const el of document.querySelectorAll('#tier-lines .tl')) {
-          const y = Ocean.depthToScreenY((G.sinkFrom || 0) + Number(el.dataset.d));
-          el.style.display = y < -20 || y > H + 20 ? 'none' : ''; el.style.transform = `translateY(${Math.round(y)}px)`;
+          const y = lineY() + Ocean.depthToScreenY(Number(el.dataset.d)) - Ocean.depthToScreenY(0);
+          el.style.display = y < -20 || y > H + 20 ? 'none' : '';
+          // a line lights up in its colour once the answer has sunk past it
+          if (!el.classList.contains('passed') && y < Ocean.shrimpScreen().y + 14 && performance.now() - sinkT0 > 500) { el.classList.add('passed'); if (y > -20) Ocean.sparks(window.innerWidth / 2, y, el.style.getPropertyValue('--tc')); } el.style.transform = `translateY(${Math.round(y)}px)`;
         }
       }
       // local depth ruler: a tick every 25m, labels every 100m
@@ -499,21 +516,21 @@
       [...ruler.children].forEach((el, i) => {
         const d = ticks[i]; if (d === undefined) { el.style.display = 'none'; return; }
         el.style.display = ''; el.className = d % 100 === 0 ? 'rt major' : 'rt';
-        el.textContent = d % 100 === 0 ? (d ? `-${fmt(d)}m` : '0m') : '';
+        el.textContent = d % 100 === 0 && Math.abs(Ocean.depthToScreenY(d) - Ocean.shrimpScreen().y) > 14 ? (d ? `-${fmt(d)}m` : '0m') : '';
         el.style.transform = `translateY(${Math.round(Ocean.depthToScreenY(d))}px)`;
       });
       $('#gauge-you').style.transform = `translateY(${Math.round(Ocean.shrimpScreen().y)}px)`;
-      const sk = $('#sink'); if (!sk.hidden) { const p = Ocean.shrimpScreen(); sk.style.top = `${Math.round(p.y - 46)}px`; /* the shrimp hangs just below, dragging it down */ }
+      const sk = $('#sink'); if (!sk.hidden) { const p = Ocean.shrimpScreen(), s = store.settings.motion === 'reduced' ? 0 : (performance.now() - sinkT0) / 1000, bob = Math.sin(Math.max(0, s - 0.45) * 1.96); sk.style.transform = `translate(${(p.x - 74 - 8 * Math.abs(bob)).toFixed(1)}px, ${(p.y + 44 + 27 * bob).toFixed(1)}px)`; /* the shrimp rides just above the right end of the card */ }
     }
     requestAnimationFrame(labelLoop);
   }
 
   function drawTierIcon(key) {
     const c = $('#tier-icon'); const ctx = c.getContext('2d');
-    const [name, tint, flip] = ICON_SPR[key || 'none'];
+    const [name, tint, flip] = key ? [BIG_ICON[key]] : ICON_SPR.none;
     const s = Ocean.sprite(name, tint || undefined); c.width = s.w; c.height = s.h; ctx.clearRect(0, 0, s.w, s.h); ctx.drawImage(flip ? s.f : s.c, 0, 0);
     $('#phase-reveal').dataset.tier = key || 'none';
-    const k = Math.max(3, Math.round(46 / s.w)); c.style.width = `${s.w * k}px`; c.style.height = `${s.h * k}px`;
+    const k = key ? 0.5 : 4; c.style.width = `${s.w * k}px`; c.style.height = `${s.h * k}px`;
   }
 
   // depth -> zone banner + gauge during animation
@@ -544,6 +561,8 @@
     if (!iconCache[key]) { const [n, tint, flip] = ICON_SPR[key]; const sp = Ocean.sprite(n, tint || undefined); iconCache[key] = (flip ? sp.f : sp.c).toDataURL(); }
     return iconCache[key];
   }
+  // list icons sit at the mockups' size: one sprite pixel is half a CSS pixel
+  const iconSmall = (key, cls = '') => { const s = Ocean.sprite(ICON_SPR[key][0]); return `<img class="pix sm ${cls}" src="${iconURL(key)}" style="width:${s.w / 2}px;height:${s.h / 2}px" alt="">`; };
   const iconImg = (key, cls = 'pix') => `<img class="${cls}" src="${iconURL(key)}" alt="">`;
   // Score bands for a whole dive (out of 700).
   const BEARING = [
@@ -564,9 +583,9 @@
       : entry.mode === 'pack' ? `${(PACKS.find(p => p.key === entry.key) || {}).name || entry.key} PACK COMPLETE`.toUpperCase()
       : entry.mode === 'multi' ? `MATCH ${parseInvite(entry.key).code} · ROUND ${parseInvite(entry.key).round}` : 'UNLIMITED DIVE COMPLETE';
     $('#res-mode').textContent = modeLabel;
-    countUp($('#res-score'), entry.score, fresh ? 900 : 0);
+    document.body.classList.remove('racing', 'locked'); countUp($('#res-score'), entry.score, fresh ? 900 : 0);
     $('#res-depth').textContent = `-${fmt(entry.depth)}m`;
-    $('#res-zone').textContent = entry.depth ? `Reached the ${Ocean.ZONES[Ocean.zoneIndex(entry.depth)].name}` : 'Never left the surface';
+    renderSpread(entry);
     drawDiveChart(entry);
     // bearing
     $('#bearing').innerHTML = BEARING.map(b => {
@@ -585,41 +604,93 @@
       const t = r.score ? tierOf(r.score) : null;
       const col = t ? t.color : '#4f6079';
       const ans = r.answer ? esc(r.answer) : r.input ? `"${esc(r.input)}"` : (r.reason === 'skip' ? 'skipped' : '—');
-      const sub = t ? `<span style="color:${t.color}">${t.name}</span> · sank ${fmt(t.depth)}m` : (r.reason === 'skip' ? 'Skipped' : r.reason === 'surfaced' ? 'Surfaced early' : "Time's up") + ' · no catch';
+      const sub = t ? (entry.mode === 'daily' ? chose(entry, r) : `<b>${t.name}</b> sank ${fmt(t.depth)}m`) : (r.reason === 'skip' ? 'Skipped' : r.reason === 'surfaced' ? 'Surfaced early' : "Time's up") + ' · no catch';
       const li = document.createElement('li'); li.className = 'catch-row';
-      li.innerHTML = `<button class="catch-head" aria-expanded="false"><span class="c-n">${i + 1}</span><span class="c-icon">${iconImg(t ? t.key : 'none')}</span><span class="c-body"><span class="c-q">${esc(q.q.replace(/\.$/, ''))}</span><span class="c-a${r.answer ? '' : ' miss'}">${ans}</span><span class="c-sub">${sub}</span></span><span class="c-p" style="color:${col}">${r.score}</span><span class="c-plus">+</span></button><div class="log-more" hidden></div>`;
+      li.innerHTML = `<button class="catch-head" aria-expanded="false"><span class="c-n">${i + 1}</span><span class="c-icon">${t ? iconSmall(t.key) : ''}</span><span class="c-body"><span class="c-q">${esc(q.q.replace(/\.$/, ''))}</span><span class="c-a${r.answer ? '' : ' miss'}">${ans}</span><span class="c-sub" data-i="${i}">${sub}</span></span><span class="c-p" style="color:${col}">${r.score}</span><span class="c-plus">+</span></button><div class="log-more" hidden></div>`;
       li.querySelector('.catch-head').addEventListener('click', () => toggleLog(li, q, r));
       list.appendChild(li);
     });
-    $('#again-label').textContent = entry.mode === 'pack' ? 'PLAY PACK AGAIN' : entry.mode === 'multi' ? `DIVE AGAIN · ROUND ${nextRound(parseInvite(entry.key).code, parseInvite(entry.key).round)}` : 'DIVE AGAIN';
-    $('#again-sub').textContent = entry.mode === 'multi' ? 'same new prompts for everyone in the match' : entry.mode === 'pack' ? '7 new prompts from this pack' : '7 new prompts · unlimited';
+    $('#again-label').textContent = entry.mode === 'pack' ? 'PLAY PACK AGAIN' : entry.mode === 'multi' ? 'DIVE AGAIN TOGETHER' : 'DIVE AGAIN';
+    $('#again-sub').textContent = entry.mode === 'multi' ? 'starts for everyone in the match' : entry.mode === 'pack' ? '7 new prompts from this pack' : '7 new prompts · unlimited';
     $('#res-race').hidden = !entryBoard(entry); $('#btn-res-match').textContent = store.mp.code ? 'MATCH' : 'MULTIPLAYER'; renderStandings();
     updateCountdown();
     setTimeout(() => $('#btn-share').focus({ preventScroll: true }), 60);
   }
+  // ---------- score spread ----------
+  // Outline of how dives score, 0-700: height at every 12.5 points, traced from the mockup.
+  const SPREAD = [0, 2, 4, 6, 8, 11, 15.5, 21, 27.5, 35, 44.5, 54.5, 67, 80.5, 94, 108.5, 123, 138, 153, 166, 177, 186, 190.5, 192, 189.5, 182, 172, 161, 149.5, 138, 126, 114, 101, 87, 73, 60, 49, 39, 30.5, 25, 20, 16, 12.5, 9.5, 7, 5.5, 4.5, 4, 3.5, 3.2, 3, 3, 3, 3, 2.6, 2, 0.5];
+  const SPREAD_W = 896, SPREAD_H = 192, SPREAD_SUM = SPREAD.reduce((a, b) => a + b, 0);
+  const spreadX = score => clampN(score, 0, MAX_SCORE) / MAX_SCORE * SPREAD_W;
+  const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+  function spreadH(score) { const i = clampN(score, 0, MAX_SCORE) / 12.5, k = Math.min(SPREAD.length - 2, Math.floor(i)); return SPREAD[k] + (SPREAD[k + 1] - SPREAD[k]) * (i - k); }
+  function shareBelow(score) { let n = 0; for (let x = 0; x < score; x += 12.5) n += SPREAD[Math.round(x / 12.5)]; return n / SPREAD_SUM * 1.09 / (1 + 0.09 * n / SPREAD_SUM); }
+  // The expected spread counts as PRIOR dives; every real score from the day is added on top, so the number
+  // becomes the real one as more people play.
+  const PRIOR = 30;
+  let crowd = null; // { key, net, scores }
+  function watchCrowd(entry) {
+    if (crowd && crowd.key === entry.key) return;
+    if (crowd) crowd.net.leave();
+    const c = crowd = { key: entry.key, net: Net.create(), scores: new Map(), picks: new Map() };
+    if (!store.mp.pid) { store.mp.pid = randomId(); save(); }
+    c.net.join({ base: 'kr1/day-' + strHash('krillion-day|' + entry.key).toString(16), pid: strHash(store.mp.pid + entry.key).toString(16).padStart(8, '0'),
+      onPeer: (id, s) => { const n = s && s.s; if (Number.isInteger(n) && n >= 0 && n <= MAX_SCORE && c.scores.size < 5000) { c.scores.set(id, n); c.picks.set(id, Array.isArray(s.a) ? s.a.slice(0, PER_GAME).map(x => (typeof x === 'string' ? x.slice(0, 8) : '')) : []); clearTimeout(c.t); c.t = setTimeout(() => { if (resultsEntry === entry) { renderPct(entry); $$('#log-list .c-sub').forEach(el => { const r = entry.results[el.dataset.i]; if (r.score) el.innerHTML = chose(entry, r); }); } }, 250); } },
+      onStatus: () => {} });
+    if (entry.key >= addDays(todayKey(), -1)) c.net.publish({ s: entry.score, a: entry.results.map(r => (r.score ? pickHash(r) : '')) }); // score and which listed answers: no name
+    setTimeout(() => { if (crowd === c) c.net.leave(); }, 60000);
+  }
+  const pickHash = r => strHash(r.matched || r.answer).toString(36);
+  // how many others picked the same answer in this Daily: a real count, so it starts small
+  function chose(entry, r) {
+    const i = entry.results.indexOf(r), h = pickHash(r); let n = 0;
+    if (crowd && crowd.key === entry.key) for (const a of crowd.picks.values()) if (a[i] === h) n++;
+    return `<b>${fmt(n)}</b> other player${n === 1 ? '' : 's'} chose this`;
+  }
+  function renderPct(entry) {
+    const all = entry.mode === 'daily' && crowd && crowd.key === entry.key ? [...crowd.scores.values()] : [];
+    const below = all.filter(s => s < entry.score).length + all.filter(s => s === entry.score).length / 2;
+    const pct = clampN(Math.round(100 * (PRIOR * shareBelow(entry.score) + below) / (PRIOR + all.length)), 0, 99);
+    $('#res-pct').textContent = `BETTER THAN ${pct}% OF ${entry.mode === 'daily' ? "TODAY'S " : ''}PLAYERS`;
+  }
+  function renderSpread(entry) {
+    const base = SPREAD_H + 4, pts = SPREAD.map((h, i) => [i * 16, base - h]);
+    let d = `M${pts[0]}`; // smooth curve through the points
+    for (let i = 0; i < pts.length - 1; i++) { const a = pts[i - 1] || pts[i], b = pts[i], c = pts[i + 1], e = pts[i + 2] || c; d += `C${b[0] + (c[0] - a[0]) / 6},${b[1] + (c[1] - a[1]) / 6} ${c[0] - (e[0] - b[0]) / 6},${c[1] - (e[1] - b[1]) / 6} ${c}`; }
+    const x = spreadX(entry.score), y = base - spreadH(entry.score), area = `${d}L${SPREAD_W},${base}L0,${base}Z`;
+    const ticks = [0, 100, 200, 300, 400, 500, 600, 700].filter(v => Math.abs(spreadX(v) - x) > 62);
+    const lx = v => clampN(spreadX(v), v === 0 ? 6 : 0, SPREAD_W - 14);
+    $('#spread').innerHTML = `<svg viewBox="0 0 ${SPREAD_W} 242" role="img" aria-label="Your score against the spread of scores">
+      <defs><linearGradient id="sp-l" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76c8e6" stop-opacity=".74"/><stop offset="1" stop-color="#76c8e6" stop-opacity=".03"/></linearGradient>
+      <linearGradient id="sp-r" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#76c8e6" stop-opacity=".14"/><stop offset="1" stop-color="#76c8e6" stop-opacity=".02"/></linearGradient>
+      <clipPath id="sp-cl"><rect x="0" y="-10" width="${x}" height="260"/></clipPath><clipPath id="sp-cr"><rect x="${x}" y="-10" width="${SPREAD_W}" height="260"/></clipPath></defs>
+      <path d="${area}" fill="url(#sp-l)" clip-path="url(#sp-cl)"/><path d="${area}" fill="url(#sp-r)" clip-path="url(#sp-cr)"/>
+      <line x1="0" x2="${SPREAD_W}" y1="${base + 2}" y2="${base + 2}" stroke="#5f7488" stroke-width="2" opacity=".55"/>
+      ${ticks.map(v => `<line x1="${spreadX(v)}" x2="${spreadX(v)}" y1="${base + 2}" y2="${base + 12}" stroke="#5f7488" stroke-width="2"/><text x="${lx(v)}" y="${base + 37}">${v}</text>`).join('')}
+      <path d="${d}" fill="none" stroke="#66b6d3" stroke-width="4" stroke-linejoin="round"/>
+      <line x1="${x}" x2="${x}" y1="${y}" y2="${base + 1}" stroke="#e85d85" stroke-width="3.5"/><circle cx="${x}" cy="${y}" r="8.5" fill="#e85d85"/>
+      <text class="you" x="${clampN(x, 20, SPREAD_W - 22)}" y="${base + 37}">YOU</text></svg>`;
+    if (entry.mode === 'daily') watchCrowd(entry);
+    renderPct(entry);
+  }
   function drawDiveChart(entry) {
-    const W = 480, H = 270, L = 34, R = 14, T = 14, B = 30;
-    const x = i => L + (i + 0.5) * ((W - L - R) / PER_GAME);
-    const y = p => T + (p / 100) * (H - T - B);
-    let svg = '';
-    for (const p of [0, 25, 50, 75, 100]) {
-      svg += `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" class="grid${p === 0 ? ' g0' : ''}"/><text x="${L - 6}" y="${y(p) + 3}" class="ax" text-anchor="end">${p ? '-' + p : '0m'}</text>`;
-    }
+    // CSS px, straight from the mockup: 60px per 25 points, columns 59.5px apart
+    const y = p => 10 + p * 2.4, x = i => 61.5 + 59.5 * i, SHOW = { 10: 14, 30: 35.6, 60: 60, 85: 83, 100: 99 };
+    let svg = `<defs>${TIERS.map(t => `<linearGradient id="dl-${t.key}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${t.color}" stop-opacity="0"/><stop offset=".45" stop-color="${t.color}" stop-opacity=".3"/><stop offset="1" stop-color="${t.color}" stop-opacity=".75"/></linearGradient>`).join('')}</defs>`;
+    for (const p of [0, 25, 50, 75, 100]) svg += `<line x1="24" x2="448" y1="${y(p)}" y2="${y(p)}" class="grid"/><text x="0" y="${y(p) + 4}" class="ax">${p ? '-' + p : '0m'}</text>`;
     entry.results.forEach((r, i) => {
-      const t = r.score ? tierOf(r.score) : null; const cx = x(i);
-      svg += `<text x="${cx}" y="${H - 8}" class="ax" text-anchor="middle">${i + 1}</text>`;
-      if (!t) { svg += `<circle cx="${cx}" cy="${y(0)}" r="4" class="nocatch"/>`; return; }
-      const cy = y(r.score);
-      svg += `<line x1="${cx}" x2="${cx}" y1="${y(0)}" y2="${cy}" stroke="${t.color}" class="drop" style="--len:${cy - y(0)}"/>`;
-      const s = Ocean.sprite(ICON_SPR[t.key][0], ICON_SPR[t.key][1] || undefined); const k = 2;
-      svg += `<image href="${iconURL(t.key)}" x="${cx - s.w * k / 2}" y="${cy - s.h * k / 2}" width="${s.w * k}" height="${s.h * k}" class="pix-svg"/>`;
+      const t = r.score ? tierOf(r.score) : null, cx = x(i);
+      svg += `<text x="${cx}" y="265.5" class="ax n" text-anchor="middle">${i + 1}</text>`;
+      if (!t) { svg += `<circle cx="${cx}" cy="${y(0)}" r="3" class="nocatch"/>`; return; }
+      const cy = y(SHOW[r.score]), s = Ocean.sprite(ICON_SPR[t.key][0]), w = s.w / 2, h = s.h / 2;
+      svg += `<rect x="${cx - 0.5}" y="${y(0)}" width="1" height="${cy - h / 2 - y(0)}" fill="url(#dl-${t.key})" class="drop"/>`
+        + `<image href="${iconURL(t.key)}" x="${cx - w / 2}" y="${cy - h / 2}" width="${w}" height="${h}" class="pix-svg" style="--c:${t.color}"/>`;
     });
     $('#dive-chart').innerHTML = svg;
   }
   // Expanded round: every accepted answer, filterable by rarity, searchable, scrolls in pages of 100.
   function toggleLog(li, q, r) {
     const more = li.querySelector('.log-more'); const head = li.querySelector('button');
-    const open = more.hidden; more.hidden = !open; head.setAttribute('aria-expanded', open); li.classList.toggle('open', open);
+    const open = more.hidden; more.hidden = !open; head.setAttribute('aria-expanded', open); head.querySelector('.c-plus').textContent = open ? '-' : '+'; li.classList.toggle('open', open);
     if (!open || more.childElementCount) return;
     const mine = r.matched || r.answer;
     const all = parseAnswers(q).list.filter(a => !a.hidden || a.name === mine)
@@ -633,7 +704,7 @@
       <div class="ab-list" tabindex="0"></div>
       <div class="ab-foot"><span class="ab-count"></span><span class="ab-more">Scroll for more</span></div>`;
     const list = more.querySelector('.ab-list'); let tier = 'all', query = '', shown = 0, rows = all;
-    const row = a => { const t = tierOf(a.score); return `<div class="ab-row${a.name === mine ? ' mine' : ''}">${iconImg(t.key, 'pix ab-ico')}<span class="ab-name">${esc(a.name)}</span><span class="ab-pts" style="color:${t.color}">+${a.score}</span></div>`; };
+    const row = a => { const t = tierOf(a.score); return `<div class="ab-row${a.name === mine ? ' mine' : ''}">${iconSmall(t.key, 'ab-ico')}<span class="ab-name">${esc(a.name)}</span><span class="ab-pts" style="color:${t.color}">+${a.score}</span></div>`; };
     const page = () => { const next = rows.slice(shown, shown + 100); list.insertAdjacentHTML('beforeend', next.map(row).join('')); shown += next.length; foot(); };
     const foot = () => { more.querySelector('.ab-count').textContent = `${fmt(shown)} of ${fmt(rows.length)} answers`; more.querySelector('.ab-more').hidden = shown >= rows.length; };
     const apply = () => {
@@ -725,7 +796,7 @@
       <label class="set-row"><span>Show category &amp; difficulty</span><input type="checkbox" id="set-meta" ${s.showMeta ? 'checked' : ''}><i class="tog"></i></label>
       <h3 class="mh">KEYBOARD</h3>
       <ul class="keys"><li><kbd>Enter</kbd> begin · dive · descend</li><li><kbd>M</kbd> menu · <kbd>Esc</kbd> close</li><li><kbd>S</kbd> toggle sound (outside the answer box)</li></ul>
-      <p class="fine">Question database: <b>${fmt(QS.length)}</b> prompts · <b>${fmt(QS.reduce((n, q) => n + q.a.length, 0))}</b> accepted answers</p>
+      <p class="fine">Question database: <b>${fmt(POOL.length)}</b> prompts · <b>${fmt(POOL.reduce((n, q) => n + q.a.length, 0))}</b> accepted answers</p>
       <button class="btn btn-ghost small danger" id="btn-wipe">ERASE ALL DATA</button>`);
     $('#set-sound').onchange = e => { s.sound = e.target.checked; applySettings(); save(); };
     $('#set-vol').oninput = e => { s.volume = Number(e.target.value); applySettings(); save(); };
@@ -749,8 +820,8 @@
       <li>Rarer answers score more and sink your shrimp deeper. A perfect dive reaches <b>7,000m</b>.</li></ul>
       <table class="tier-table">${TIERS.slice().reverse().map(t => `<tr><td style="color:${t.color}">${t.name}</td><td>+${t.score}</td><td>${fmt(t.depth)}m</td></tr>`).join('')}</table>
       <p class="fine">Rarity tiers are our curated estimate of how likely a typical person is to think of each answer — not live player data.</p>
-      <p class="fine"><b>Daily Dive</b>: the same 7 prompts for everyone, one scored attempt a day. <b>Unlimited</b> and <b>Themed Packs</b>: play as much as you like. <b>Archive</b>: replay past dailies.</p>
-      <p class="fine"><b>Multiplayer</b>: start a match, share the code, and everyone who enters it gets the same 7 prompts. Any number of players, as many rounds as you like. Scores and nicknames travel over a public relay, so don't use your real name.</p>
+      <p class="fine"><b>Daily Dive</b>: the same 7 prompts for everyone, one scored attempt a day. <b>Unlimited</b> and <b>Themed Packs</b>: play as much as you like. <b>Archive</b> (at the end of a dive): replay past dailies.</p>
+      <p class="fine"><b>Multiplayer</b>: start a match, share the code, and everyone who enters it gets the same 7 prompts. Up to 6 players. Each prompt waits until everyone has locked in or time runs out, then shows all the answers side by side. Nicknames, answers and scores travel over a public relay, so don't use your real name.</p>
       <button class="btn btn-wide" data-close>GOT IT</button>`);
   }
 
@@ -805,7 +876,7 @@
     show('packs'); Ocean.setView('menu');
     const box = $('#packs'); box.innerHTML = '';
     PACKS.forEach((p, i) => {
-      const n = QS.filter(q => inPack(q, p.key)).length;
+      const n = POOL.filter(q => inPack(q, p.key)).length;
       const played = store.history.filter(h => h.mode === 'pack' && h.key === p.key);
       const best = played.length ? Math.max(...played.map(h => h.score)) : null;
       const b = document.createElement('button'); b.className = 'pack';
@@ -818,8 +889,11 @@
   }
 
   // ---------- multiplayer ----------
-  // A match is a 4-digit code. Code + round number pick the prompts, so everyone who enters the code gets the
-  // same dives, on any device, at any time. Net (js/net.js) only carries nicknames and scores for the standings.
+  // A match is a 4-digit code for up to 6 players. Code + round number pick the prompts, so everyone who enters
+  // the code gets the same dive. Net (js/net.js) carries each player's state: where they are, and their answers
+  // and scores. There is no host: every device follows the same rules on what it has heard.
+  //   ask -> locked (waiting for the others, or for time to run out) -> race (all answers side by side) -> next
+  const CREW_MAX = 6, LIVE_MS = 15000, BEAT_MS = 4000, GRACE_MS = 3500, RACE_MS = 16000, RACE_MIN_MS = 3200;
   const MAX_ROUND = 999;
   function makeCode() { // never one this player has already used
     let c; do c = String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000); while (store.rooms[c]);
@@ -832,22 +906,29 @@
   }
   const inviteUrl = key => `${location.origin}${location.pathname}?match=${key}`;
   // everyone must hold the same question set to get the same prompts
-  const BANK = strHash(QS.map(q => q.id + q.diff).join()).toString(36);
-  const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+  const BANK = strHash(POOL.map(q => q.id + q.diff).join()).toString(36);
+  const cleanText = (s, n) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, n);
+  const cleanName = s => cleanText(String(s || ''), 14);
 
-  let peers = new Map(); // player id -> { name, at, bank, boards }
-  let pickedRound = null, showDaily = false, warnedBank = false;
+  let peers = new Map(); // player id -> { name, at, bank, boards, where, joined, d, seen }
+  let lastDive = null; // my finished dive, still shared so slower players see my last answer
+  let showDaily = false, warnedBank = false, lastBeat = 0, joinedAt = 0;
   const myBoards = code => (store.rooms[code] || {}).boards || {};
   const played = (code, n) => !!(myBoards(code)['r' + n] || {}).done;
-  function nextRound(code, from) { let n = from + 1; while (n < MAX_ROUND && played(code, n)) n++; return Math.min(n, MAX_ROUND); }
-  // the round everyone is on: the furthest one another player has started, or the next one you haven't played
-  function currentRound() {
-    const code = store.mp.code; let n = 1;
-    for (const p of peers.values()) for (const k of Object.keys(p.boards)) if (k[0] === 'r') n = Math.max(n, Number(k.slice(1)));
-    for (const k of Object.keys(myBoards(code))) if (k[0] === 'r') n = Math.max(n, Number(k.slice(1)));
-    return played(code, n) ? nextRound(code, n) : n;
+  const byJoin = (a, b) => a.joined - b.joined || (a.id < b.id ? -1 : 1);
+  const screenNow = () => document.body.dataset.screen;
+  const inRoom = () => !!store.mp.code && !G && (screenNow() === 'multi' || (screenNow() === 'results' && resultsEntry && resultsEntry.mode === 'multi' && parseInvite(resultsEntry.key).code === store.mp.code));
+  const isLive = p => Date.now() - p.seen < LIVE_MS && p.where !== 'away' && p.bank === BANK;
+  // players here right now, in the order they joined; a seventh device is turned away
+  const crew = () => [...peers.values()].filter(isLive).sort(byJoin).slice(0, CREW_MAX - 1);
+  const roundsOf = boards => Object.keys(boards).filter(k => k[0] === 'r').map(k => Number(k.slice(1)));
+  // the next round nobody has played, or the one that is starting right now
+  function nextRound() {
+    const open = crew().find(p => p.where === 'dive' && p.d && p.d.q === 0 && p.d.ph === 'ask' && !played(store.mp.code, p.d.r)); if (open) return open.d.r;
+    return Math.min(MAX_ROUND, 1 + Math.max(0, ...roundsOf(myBoards(store.mp.code)), ...[...peers.values()].flatMap(p => roundsOf(p.boards))));
   }
-  const shownRound = () => pickedRound || currentRound();
+  // a round others finished that you haven't played
+  const missedRound = () => { const all = [...peers.values()].flatMap(p => roundsOf(p.boards).filter(n => p.boards['r' + n].done && !played(store.mp.code, n))); return all.length ? Math.max(...all) : null; };
   const matchEntry = key => store.history.find(h => h.mode === 'multi' && h.key === key);
   // which standings a dive belongs to: rN for match rounds, dYYYY-MM-DD for the daily while you're in a match
   const boardOf = (mode, key) => {
@@ -868,11 +949,27 @@
     const b = entryBoard(entry); if (!b) return;
     putBoard(b, entry.results, entry.score, true); publishMe();
   }
+  function myDive() {
+    if (!G || G.mode !== 'multi') return lastDive;
+    const done = G.results.slice(0, G.idx + 1);
+    return { r: parseInvite(G.key).round, q: G.idx, ph: G.phase === 'intro' || G.phase === 'answering' ? 'ask' : G.ready ? 'ready' : 'locked', p: done.map(r => r ? r.score : 0), a: done.map(r => (r && r.answer || '').slice(0, 60)) };
+  }
+  let lastStamp = 0; const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1)); // always rising, so a newer message never ties with the one before
   function publishMe() {
     const { code, name } = store.mp; if (!code) return;
-    const boards = Object.fromEntries(Object.entries(myBoards(code)).slice(-40)); // keep the message small
-    Net.publish({ name, at: Date.now(), bank: BANK, boards });
+    const boards = Object.fromEntries(Object.entries(myBoards(code)).slice(-24)); // keep the message small
+    lastBeat = Date.now();
+    Net.publish({ name, at: stamp(), joined: joinedAt, bank: BANK, where: G && G.mode === 'multi' ? 'dive' : inRoom() || (!G && screenNow() === 'game') ? 'here' : 'away', d: myDive(), boards });
     renderStandings();
+  }
+  function beat() { // once a second
+    if (!store.mp.code || Net.status() === 'off') return;
+    const here = inRoom() || (G && G.mode === 'multi');
+    if (here ? Date.now() - lastBeat > BEAT_MS : beat.here) publishMe();
+    if (here && !G && [...peers.values()].filter(p => isLive(p) && byJoin(p, { joined: joinedAt, id: store.mp.pid }) < 0).length >= CREW_MAX) { leaveMatch(); joinError(`That match is full. The limit is ${CREW_MAX} players.`); }
+    if (screenNow() === 'multi' && store.mp.code) renderMatch();
+    if (G && G.phase === 'locked') renderLocked();
+    beat.here = here;
   }
   // anything from the relay is untrusted: keep only well-formed fields
   function readPeer(s) {
@@ -883,20 +980,112 @@
       const p = b.p.slice(0, PER_GAME).map(x => (TIERS.some(t => t.score === x) ? x : 0));
       boards[k] = { s: p.reduce((a, x) => a + x, 0), p, done: b.done === true };
     }
-    return { name: cleanName(typeof s.name === 'string' ? s.name : '') || 'Diver', at: Number(s.at) || 0, bank: String(s.bank || ''), boards };
+    const num = (v, lo, hi) => (Number.isInteger(v) && v >= lo && v <= hi ? v : null);
+    let d = null; const x = s.d;
+    if (x && typeof x === 'object' && num(x.r, 1, MAX_ROUND) !== null && num(x.q, 0, PER_GAME) !== null && ['ask', 'locked', 'ready', 'done'].includes(x.ph) && Array.isArray(x.p) && Array.isArray(x.a))
+      d = { r: x.r, q: x.q, ph: x.ph, p: x.p.slice(0, PER_GAME).map(v => (TIERS.some(t => t.score === v) ? v : 0)), a: x.a.slice(0, PER_GAME).map(v => cleanText(v, 60)) };
+    return { where: ['dive', 'here'].includes(s.where) ? s.where : 'away', joined: Number(s.joined) || 0, d, name: cleanName(typeof s.name === 'string' ? s.name : '') || 'Diver', at: Number(s.at) || 0, bank: String(s.bank || ''), boards };
   }
-  function onPeer(pid, raw) {
+  function onPeer(pid, raw, stored) {
     if (raw === null) peers.delete(pid);
     else {
       const p = readPeer(raw), old = peers.get(pid);
       if (!p || (old && old.at >= p.at) || (!old && peers.size >= 60)) return; // both relays deliver everything: newest wins
-      peers.set(pid, p);
-      if (p.bank !== BANK && !warnedBank) { warnedBank = true; toast('Someone here has a different game version. Everyone should refresh.'); }
-      if (!old && Date.now() - p.at < 60000) toast(`${p.name} is in the match`);
+      p.id = pid; p.seen = stored ? 0 : Date.now(); // a stored message may be from someone long gone
+      const was = old && isLive(old); peers.set(pid, p);
+      if (p.bank !== BANK && !stored && !warnedBank) { warnedBank = true; toast('Someone here has a different game version. Everyone should refresh.'); }
+      if (isLive(p) && !was) { if (inRoom()) toast(`${p.name} joined`); if (Date.now() - lastBeat > 600) publishMe(); } // say hello back
+      // somebody pressed start: dive with them
+      if (isLive(p) && p.where === 'dive' && p.d && p.d.q === 0 && p.d.ph === 'ask' && inRoom() && !showDaily && !played(store.mp.code, p.d.r) && $('#modal').hidden && $('#menu').hidden) return startGame('multi', `${store.mp.code}-${p.d.r}`);
     }
-    if (document.body.dataset.screen === 'multi') renderMatch(); else renderStandings();
+    if (G && G.phase === 'locked') renderLocked(); else if (G && G.phase === 'race') renderRace(false);
+    if (screenNow() === 'multi') renderMatch(); else renderStandings();
   }
-  const matchTopic = code => 'kr1/' + ['a', 'b'].map(s => strHash(s + '|krillion-match|' + code).toString(16).padStart(8, '0')).join('');
+
+  // ---------- a live round ----------
+  const diversWith = () => { const r = parseInvite(G.key).round; return crew().filter(p => p.d && p.d.r === r && p.where !== 'away'); };
+  const answered = p => p.d.q > G.idx || (p.d.q === G.idx && p.d.ph !== 'ask');
+  const movedOn = p => p.d.q > G.idx;
+  function lockIn() {
+    G.deadline = Math.max(Date.now(), G.phaseEnd); G.lockedAt = Date.now(); G.phase = 'locked'; G.phaseEnd = 0; save();
+    publishMe(); renderHud(); renderPhase();
+  }
+  function tickLocked(now) {
+    const left = Math.max(0, G.deadline - now), frac = left / ANSWER_MS;
+    $('#timer-num').textContent = Math.ceil(left / 1000); $('#timer-ring').style.strokeDashoffset = String(157.08 * (1 - frac)); $('#time-fill').style.width = `${frac * 100}%`;
+    const others = diversWith();
+    if ((now - G.lockedAt > 700 && others.every(answered)) || now > G.deadline + GRACE_MS) startRace();
+  }
+  function renderLocked() {
+    const r = G.results[G.idx], others = diversWith(), wait = others.filter(p => !answered(p));
+    $('#lk-line').innerHTML = `${r.answer ? `LOCKED IN <b>“${esc(r.answer)}”</b>` : r.reason === 'skip' ? 'SKIPPED' : 'NO ANSWER'}${wait.length ? ` · WAITING FOR ${wait.length}` : ''}`;
+    const html = [{ name: store.mp.name || 'You', in: true }, ...others.map(p => ({ name: p.name, in: answered(p) }))].map(p => `<li class="${p.in ? 'in' : ''}">${esc(p.name)}</li>`).join('');
+    if ($('#lk-crew').innerHTML !== html) $('#lk-crew').innerHTML = html;
+  }
+  function startRace() {
+    const r = G.results[G.idx];
+    G.phase = 'race'; G.raceAt = Date.now(); G.phaseEnd = G.raceAt + RACE_MS; save();
+    publishMe(); renderHud(); renderRace(true);
+    Ocean.setDepth(G.depth, { duration: 2400 });
+    if (r.score) Sound.correct(r.score); Sound.descend(1800);
+  }
+  // every diver in this round, plus anyone who already finished it earlier
+  function raceRows() {
+    const i = G.idx, key = 'r' + parseInvite(G.key).round, sum = a => a.slice(0, i + 1).reduce((x, y) => x + y, 0);
+    const mine = G.results.map(r => r ? r.score : 0), rows = [{ id: store.mp.pid, joined: joinedAt, me: true, name: store.mp.name || 'You', s: mine[i], a: G.results[i].answer, total: sum(mine) }];
+    const seen = new Set();
+    for (const p of diversWith()) { seen.add(p.id); if (p.d.p.length > i) rows.push({ id: p.id, joined: p.joined, name: p.name, s: p.d.p[i], a: p.d.a[i], total: sum(p.d.p) }); }
+    for (const p of peers.values()) { const b = p.boards[key]; if (!seen.has(p.id) && b && b.done && p.bank === BANK) rows.push({ id: p.id, joined: p.joined, name: p.name, s: b.p[i] || 0, a: b.p[i] ? (p.d && p.d.r === parseInvite(G.key).round && p.d.a[i]) || tierOf(b.p[i]).name : '', total: sum(b.p) }); }
+    return rows.sort(byJoin).slice(0, CREW_MAX);
+  }
+  const RACE_STOPS = { 0: 0, 10: 0.13, 30: 0.34, 60: 0.56, 85: 0.78, 100: 1 }; // how far down the screen each score sinks
+  let raceKey = '', raceTimers = [];
+  function renderRace(animate) {
+    const rows = raceRows(), key = G.idx + JSON.stringify(rows);
+    const box = $('#race'), W = window.innerWidth, H = window.innerHeight, small = W < 760;
+    const size = `${W}x${H}`; if (!animate && key + size === raceKey) return;
+    const fresh = animate || box.hidden; raceKey = key + size;
+    $('#phase-ask').hidden = true; $('#phase-reveal').hidden = true; $('#lock-box').hidden = true; document.body.classList.remove('locked', 'intro'); document.body.classList.add('racing');
+    box.hidden = false; Ocean.hideShrimp(true);
+    const top = small ? 204 : Math.max(170, H * 0.25), bottom = H - (small ? 168 : 176), yOf = s => top + (bottom - top) * RACE_STOPS[s];
+    $('#race-lines').innerHTML = `<div class="sink-start" style="transform:translateY(${top}px)"></div>` + TIERS.slice().reverse().map(t => `<div class="tl" style="transform:translateY(${Math.round(yOf(t.score))}px)"><span>${iconImg(t.key, 'pix tag-ico')} ${small ? '' : `${t.name.toUpperCase()} · `}${t.score}</span></div>`).join('');
+    const n = rows.length, gap = small ? 5 : 16, padL = small ? 6 : 24, padR = small ? 6 : Math.min(230, W * 0.16), room = W - padL - padR;
+    const w = Math.min(230, (room - gap * (n - 1)) / n), x0 = padL + (room - w * n - gap * (n - 1)) / 2;
+    const lanes = $('#race-lanes'), landNow = !fresh || store.settings.motion === 'reduced';
+    const have = new Map([...lanes.children].map(el => [el.dataset.id, el])); if (fresh) { lanes.innerHTML = ''; have.clear(); raceTimers.forEach(clearTimeout); raceTimers = []; }
+    rows.forEach((p, i) => {
+      const t = p.s ? tierOf(p.s) : null, text = p.a ? `“${p.a}”` : 'NO CATCH', late = !have.has(p.id);
+      const longest = Math.max(...text.split(' ').map(q => q.length));
+      const fs = clampN(Math.min((w - (small ? 12 : 26)) / (longest * 0.45), text.length > 26 ? 20 : 29), small ? 9.5 : 15, 29);
+      const el = have.get(p.id) || document.createElement('div'); have.delete(p.id); el.dataset.id = p.id;
+      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? top : yOf(p.s)}px`;
+      el.className = `lane${p.me ? ' me' : ''}${!late || landNow ? ' landed' : ' go'}`;
+      el.innerHTML = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div>`;
+      if (late) lanes.appendChild(el);
+      if (late && !landNow) {
+        const cx = x0 + i * (w + gap) + w / 2, dur = 500 + RACE_STOPS[p.s] * 2300;
+        raceTimers.push(setTimeout(() => Ocean.ring(cx, top - 20, n > 3 ? 12 : 20, w * 0.4, 30), 160));
+        raceTimers.push(setTimeout(() => { el.style.setProperty('--dur', `${dur}ms`); el.style.setProperty('--y', `${yOf(p.s)}px`); }, 620));
+        for (let k = 1; k < 5; k++) raceTimers.push(setTimeout(() => Ocean.ring(cx, el.getBoundingClientRect().top - 30, 3, w * 0.3, 10), 620 + dur * k / 5));
+        raceTimers.push(setTimeout(() => el.classList.replace('go', 'landed'), 620 + dur));
+      }
+    });
+    have.forEach(el => el.remove());
+    tickRace(Date.now());
+  }
+  let shrimpSrc = ''; const shrimpURL = () => shrimpSrc || (shrimpSrc = Ocean.sprite('shrimp').c.toDataURL());
+  function hideRace() { if ($('#race').hidden) return; $('#race').hidden = true; raceTimers.forEach(clearTimeout); raceTimers = []; raceKey = ''; document.body.classList.remove('racing'); Ocean.hideShrimp(false); }
+  function tickRace(now) {
+    const others = diversWith(), shown = now - G.raceAt, last = G.idx === PER_GAME - 1, btn = $('#btn-race'), wait = others.filter(p => !movedOn(p) && p.d.ph !== 'ready').length;
+    const label = G.ready ? 'READY' : last ? 'FINAL SCORES' : 'NEXT PROMPT'; if (btn.textContent !== label) btn.textContent = label;
+    btn.disabled = G.ready || shown < RACE_MIN_MS;
+    $('#race-note').textContent = G.ready && wait ? `waiting for ${wait} more · ${Math.ceil(Math.max(0, G.phaseEnd - now) / 1000)}` : `${last ? 'final scores' : 'next prompt'} in ${Math.ceil(Math.max(0, G.phaseEnd - now) / 1000)}`;
+    if (shown < RACE_MIN_MS) return;
+    if (now >= G.phaseEnd || (G.ready && !wait) || others.some(movedOn)) { if (last) finish(); else beginQuestion(G.idx + 1); }
+  }
+  function raceReady() { if (!G || G.phase !== 'race' || G.ready || Date.now() - G.raceAt < RACE_MIN_MS) return; Sound.click(); G.ready = true; save(); publishMe(); tickRace(Date.now()); }
+
+  const matchTopic = code => 'kr2/' + ['a', 'b'].map(s => strHash(s + '|krillion-match|' + code).toString(16).padStart(8, '0')).join('');
   const randomId = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
   // Is anyone already using this code? Listens without announcing us; gives up (free) when the relays can't be reached.
   function codeTaken(code) {
@@ -919,12 +1108,14 @@
   }
   function connectMatch() {
     peers = new Map(); warnedBank = false;
+    if (!(G && G.mode === 'multi' && store.mp.joined)) store.mp.joined = Date.now(); // a refresh mid-dive keeps your place in the line
+    joinedAt = store.mp.joined; save();
     const { code, pid } = store.mp;
     Net.join({ base: matchTopic(code), pid, onPeer, onStatus: renderStatus });
     publishMe();
   }
-  function enterMatch(code, round) {
-    pickedRound = round || null; showDaily = false;
+  function enterMatch(code) {
+    showDaily = false; lastDive = null;
     if (store.mp.code === code && Net.status() !== 'off') return;
     if (!store.mp.pid) store.mp.pid = randomId();
     store.mp.code = code;
@@ -936,7 +1127,8 @@
   function leaveMatch() {
     const { code } = store.mp;
     if (!Object.keys(myBoards(code)).length) Net.publish(null); // never played: vanish from the standings
-    Net.leave(); peers = new Map(); store.mp.code = ''; pickedRound = null; showDaily = false; save(); showMulti();
+    else Net.publish({ name: store.mp.name, at: stamp(), joined: joinedAt, bank: BANK, where: 'away', d: null, boards: myBoards(code) });
+    Net.leave(); peers = new Map(); store.mp.code = ''; lastDive = null; showDaily = false; save(); showMulti();
   }
 
   // ---------- standings ----------
@@ -944,6 +1136,7 @@
     const mine = myBoards(code)[board];
     const rows = [{ me: true, name: store.mp.name || 'You', b: mine }];
     if (code === store.mp.code) for (const p of peers.values()) rows.push({ name: p.name, b: p.boards[board], stale: p.bank !== BANK });
+    if (board[0] === 'r') for (let i = rows.length - 1; i > 0; i--) if (!rows[i].b) rows.splice(i, 1); // only those who dived this round
     rows.sort((x, y) => !!y.b - !!x.b || (x.b && y.b.s - x.b.s) || x.name.localeCompare(y.name));
     return rows.map(({ me, name, b, stale }) => {
       const rank = b ? 1 + rows.filter(o => o.b && o.b.s > b.s).length : '–';
@@ -953,16 +1146,19 @@
     }).join('');
   }
   function renderStandings() {
-    const sc = document.body.dataset.screen;
+    const sc = screenNow();
     if (sc === 'results' && resultsEntry) { const b = entryBoard(resultsEntry); if (b) $('#res-standings').innerHTML = standingsHtml(b.code, b.board); }
-    const g = sc === 'game' && G && G.phase === 'reveal' && boardOf(G.mode, G.key);
-    $('#rev-race').hidden = !g || !peers.size;
-    if (g) $('#rev-race').innerHTML = standingsHtml(g.code, g.board);
-    if (sc === 'multi' && store.mp.code) $('#mp-standings').innerHTML = standingsHtml(store.mp.code, showDaily ? 'd' + todayKey() : 'r' + shownRound());
+    if (sc === 'multi' && store.mp.code) $('#mp-standings').innerHTML = showDaily ? standingsHtml(store.mp.code, 'd' + todayKey()) : lobbyHtml();
+  }
+  function lobbyHtml() {
+    const total = boards => Object.entries(boards).reduce((n, [k, b]) => n + (k[0] === 'r' ? b.s : 0), 0);
+    const rows = [{ me: true, id: store.mp.pid, joined: joinedAt, name: store.mp.name || 'You', where: 'here', t: total(myBoards(store.mp.code)) }, ...crew().map(p => ({ ...p, t: total(p.boards) }))].sort(byJoin);
+    return Array.from({ length: CREW_MAX }, (_, i) => { const p = rows[i];
+      return p ? `<li class="lobby${p.me ? ' me' : ''}"><span class="s-rank">${i + 1}</span><span class="s-name">${esc(p.name)}${p.me ? ' <em>YOU</em>' : ''}</span><span class="s-note">${p.where === 'dive' && p.d ? `diving · ${Math.min(PER_GAME, p.d.q + 1)}/${PER_GAME}` : p.t ? `${fmt(p.t)} pts` : 'ready'}</span></li>` : `<li class="lobby empty"><span class="s-rank">${i + 1}</span><span class="s-name">open</span><span></span></li>`; }).join('');
   }
   function renderStatus() {
     const st = Net.status(); const el = $('#mp-status'); el.dataset.st = st;
-    el.textContent = st === 'live' ? 'LIVE STANDINGS' : 'CONNECTING… YOU CAN DIVE ANYWAY';
+    el.textContent = st === 'live' ? 'CONNECTED' : 'CONNECTING…';
   }
 
   // ---------- match screen ----------
@@ -975,14 +1171,14 @@
   function renderMatch() {
     const code = store.mp.code; $('#mp-join').hidden = !!code; $('#mp-room').hidden = !code;
     if (!code) { if (document.activeElement !== $('#mp-name')) $('#mp-name').value = store.mp.name; return; }
-    const n = shownRound(), day = todayKey();
+    const n = nextRound(), day = todayKey(), others = crew(), busy = others.find(p => p.where === 'dive' && p.d && !(p.d.q === 0 && p.d.ph === 'ask')), miss = missedRound();
     $('#mp-code').textContent = code;
     $('#mp-tab-round').classList.toggle('on', !showDaily); $('#mp-tab-daily').classList.toggle('on', showDaily);
     $('#mp-tab-daily').textContent = `DAILY DIVE #${dayIndex(day) + 1}`;
-    $('#mp-rounds').hidden = showDaily; $('#mp-round').textContent = `ROUND ${n}`;
-    $('#mp-prev').disabled = n <= 1; $('#mp-next').disabled = n >= MAX_ROUND;
-    const done = showDaily ? !!store.daily[day] : played(code, n);
-    $('#mp-dive-label').textContent = done ? 'VIEW DIVE LOG' : showDaily ? 'DIVE THE DAILY' : `DIVE ROUND ${n}`;
+    $('#mp-hint').textContent = showDaily ? 'How everyone in this match did on the Daily Dive.' : busy ? `Round ${busy.d.r} is under way. You're in the next one.` : others.length ? 'Anyone can start. It starts for everybody at once.' : 'Share the code. When your friends are here, anyone can start.';
+    $('#mp-dive').disabled = !showDaily && !!busy;
+    $('#mp-dive-label').textContent = showDaily ? (store.daily[day] ? 'DAILY DIVE - COMPLETED' : 'DIVE THE DAILY') : busy ? 'WAITING…' : others.length ? `START ROUND ${n}` : `START ROUND ${n} ALONE`;
+    $('#mp-solo').hidden = showDaily || !miss || miss === n || !!busy; $('#mp-solo').textContent = `PLAY ROUND ${miss} THAT YOU MISSED`; $('#mp-solo').dataset.r = miss || '';
     renderStatus(); renderStandings();
   }
   function joinError(msg) { $('#mp-error').textContent = msg; Sound.wrong(); }
@@ -997,24 +1193,26 @@
       e.preventDefault(); if ($('#mp-create').disabled || !takeName()) return;
       const m = parseInvite($('#mp-code-in').value);
       if (!m) { joinError("Codes are 4 digits, like 4821."); return $('#mp-code-in').focus(); }
-      Sound.click(); $('#mp-code-in').value = ''; enterMatch(m.code, m.round); renderMatch();
+      Sound.click(); $('#mp-code-in').value = ''; enterMatch(m.code); renderMatch();
     });
     $('#mp-copy').addEventListener('click', () => {
-      const key = store.mp.code + (showDaily ? '' : '-' + shownRound());
-      copyText(`Dive with me on Krillion 🦐 Code ${store.mp.code}\n${inviteUrl(key)}`, 'Invite copied to clipboard');
+      copyText(`Dive with me on Krillion 🦐 Code ${store.mp.code}\n${inviteUrl(store.mp.code)}`, 'Invite copied to clipboard');
     });
     $('#mp-tab-round').addEventListener('click', () => { showDaily = false; Sound.click(); renderMatch(); });
     $('#mp-tab-daily').addEventListener('click', () => { showDaily = true; Sound.click(); renderMatch(); });
-    $('#mp-prev').addEventListener('click', () => { pickedRound = Math.max(1, shownRound() - 1); renderMatch(); });
-    $('#mp-next').addEventListener('click', () => { pickedRound = Math.min(MAX_ROUND, shownRound() + 1); renderMatch(); });
-    $('#mp-dive').addEventListener('click', () => { const n = shownRound(); Sound.click(); pickedRound = null; if (showDaily) startGame('daily'); else startGame('multi', `${store.mp.code}-${n}`); });
+    $('#mp-dive').addEventListener('click', () => { Sound.click(); if (showDaily) startGame('daily'); else startGame('multi', `${store.mp.code}-${nextRound()}`); });
+    $('#mp-solo').addEventListener('click', e => { Sound.click(); startGame('multi', `${store.mp.code}-${e.currentTarget.dataset.r}`); });
+    $('#btn-race').addEventListener('click', raceReady);
+    window.addEventListener('resize', () => { if (G && G.phase === 'race') renderRace(false); });
+    window.addEventListener('pagehide', () => { if (store.mp.code && Net.status() !== 'off') Net.publish({ name: store.mp.name, at: stamp(), joined: joinedAt, bank: BANK, where: 'away', d: null, boards: myBoards(store.mp.code) }); });
+    window.addEventListener('pageshow', e => { if (e.persisted && store.mp.code) publishMe(); });
     $('#mp-leave').addEventListener('click', () => { Sound.click(); leaveMatch(); });
   }
   function bootMatch() {
     const raw = new URLSearchParams(location.search).get('match'); const m = parseInvite(raw);
     if (raw !== null) history.replaceState(null, '', location.pathname);
     if (m && G) { $('#mp-code-in').value = raw; toast('Finish this dive, then join from Multiplayer'); }
-    else if (m && store.mp.name) { enterMatch(m.code, m.round); return showMulti(); }
+    else if (m && store.mp.name) { enterMatch(m.code); return showMulti(); }
     else if (m) { if (store.mp.code) store.mp.code = ''; showMulti(); $('#mp-code-in').value = raw; setTimeout(() => $('#mp-name').focus({ preventScroll: true }), 80); return; }
     else if (raw !== null) toast("That invite link isn't valid");
     if (store.mp.code) connectMatch();
@@ -1041,8 +1239,8 @@
   function openMenu() {
     lastFocus = document.activeElement;
     $('#menu').hidden = false; $('#menu-quit').hidden = !G; $('#menu-restart').hidden = !G || oneShot();
-    $('#menu-foot').textContent = `${fmt(QS.length)} prompts in the deep · Daily #${dayIndex(todayKey()) + 1}`;
-    setTimeout(() => $('#menu .menu-item').focus(), 30);
+    $('#menu-acts').hidden = !G;
+    setTimeout(() => $('#menu .tile').focus({ preventScroll: true }), 30);
   }
   function closeMenu() { $('#menu').hidden = true; restoreFocus(); }
   let toastT = null;
@@ -1072,6 +1270,8 @@
 
   // ---------- wiring ----------
   function wire() {
+    $('#logo-word').innerHTML = [...'KRILLION'].map((c, i) => `<i style="--i:${i}">${c}</i>`).join('');
+    $('#mn-puffer').src = Ocean.sprite('puffer').c.toDataURL();
     $('#howto-tiers').innerHTML = TIERS.slice().reverse().map(t => `<span style="color:${t.color}">${t.name} +${t.score}</span>`).join('');
     $('#howto-toggle').addEventListener('click', e => { const box = $('#howto'); box.hidden = !box.hidden; e.currentTarget.setAttribute('aria-expanded', String(!box.hidden)); Sound.click(); });
     $('#btn-begin').addEventListener('click', () => { Sound.click(); if (G) showGame(); else startGame('daily'); });
@@ -1086,7 +1286,7 @@
     $('#btn-descend').addEventListener('click', next);
     $('#btn-again').addEventListener('click', () => { const e = resultsEntry; Sound.click();
       if (e && e.mode === 'pack') startGame('pack', e.key);
-      else if (e && e.mode === 'multi') { const m = parseInvite(e.key); enterMatch(m.code); startGame('multi', `${m.code}-${nextRound(m.code, m.round)}`); }
+      else if (e && e.mode === 'multi') { const m = parseInvite(e.key); enterMatch(m.code); const busy = crew().find(p => p.where === 'dive' && p.d && !(p.d.q === 0 && p.d.ph === 'ask')); if (busy) showMulti(); else startGame('multi', `${m.code}-${nextRound()}`); }
       else startGame('unlimited'); });
     $('#btn-res-match').addEventListener('click', () => { Sound.click(); showMulti(); });
     wireMulti();
@@ -1115,7 +1315,7 @@
         return;
       }
       if (!$('#modal').hidden || !$('#menu').hidden) {
-        if (e.key === 'Tab') trapFocus(e, !$('#modal').hidden ? $('#modal .modal') : $('#menu .drawer'));
+        if (e.key === 'Tab') trapFocus(e, !$('#modal').hidden ? $('#modal .modal') : $('#menu .menu-box'));
         return;
       }
       if (typing) return;
@@ -1124,6 +1324,7 @@
       if (e.key === 'Enter' && !e.target.matches('button, a, input')) {
         const sc = document.body.dataset.screen;
         if (sc === 'title') { e.preventDefault(); $('#btn-begin').click(); }
+        else if (sc === 'game' && G && G.phase === 'race') { e.preventDefault(); raceReady(); }
         else if (sc === 'game' && G && G.phase === 'reveal' && !$('#btn-descend').disabled) { e.preventDefault(); next(); }
         else if (sc === 'game' && G && G.phase === 'reading' && e.shiftKey) skip();
       }
@@ -1158,7 +1359,7 @@
     bootMatch();
     buildDepthLabels(); requestAnimationFrame(labelLoop);
     tickTimer = setInterval(tick, 100);
-    setInterval(updateCountdown, 1000);
+    setInterval(updateCountdown, 1000); setInterval(beat, 1000);
     document.addEventListener('visibilitychange', () => {
       // Practice dives pause while the tab is hidden; the Daily Dive and match dives keep running so they can't be paused to look things up.
       if (G && !oneShot() && G.phase === 'answering') {
@@ -1170,6 +1371,6 @@
   }
 
   // test hooks (used by automated checks; harmless in play)
-  window.__krillion = { get G() { return G; }, get store() { return store; }, get peers() { return peers; }, dailyIds, randomIds, seriesIds, makeCode, parseInvite, match, QS, BY_ID, submit, next, skip, finish };
+  window.__krillion = { get G() { return G; }, get store() { return store; }, get peers() { return peers; }, get joinedAt() { return joinedAt; }, set joinedAt(v) { joinedAt = v; }, crew, POOL, shareBelow, showResults, dailyIds, randomIds, seriesIds, makeCode, parseInvite, match, QS, BY_ID, submit, next, skip, finish };
   boot();
 })();

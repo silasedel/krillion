@@ -29,6 +29,7 @@
     return { topic, text: dec.decode(b.subarray(at + pl)) };
   }
 
+  function create() {
   let room = null; // { base, pid, last, links, onPeer, onStatus }
 
   function openLink(R, url) {
@@ -69,7 +70,7 @@
               const m = parsePublish(head, body); const pid = m.topic.slice(R.base.length + 1);
               if (pid === R.pid || !/^[a-z0-9]{6,20}$/.test(pid) || m.text.length > MAX_PAYLOAD) continue;
               let state = null; if (m.text) { try { state = JSON.parse(m.text); } catch (x) { continue; } }
-              R.onPeer(pid, state);
+              R.onPeer(pid, state, !!(head & 1)); // third: stored earlier, not sent just now
             }
           }
         } catch (x) { ws.close(); }
@@ -98,5 +99,7 @@
     R.links.forEach(l => { clearTimeout(l.timer); clearInterval(l.ping); if (l.ws) { const ws = l.ws; setTimeout(() => ws.close(), 300); } });
   }
 
-  window.Net = { join, publish, leave, status };
+  return { join, publish, leave, status };
+  }
+  window.Net = Object.assign(create(), { create }); // one connection for the match; create() makes others
 })();

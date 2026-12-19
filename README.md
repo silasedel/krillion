@@ -13,11 +13,14 @@ then open http://localhost:8765 (opening `index.html` directly also works).
 ## Layout
 - `index.html`, `css/style.css` — UI
 - `js/game.js` — modes (Daily, Multiplayer, Unlimited, Themed Packs, Archive), timers, scoring, persistence (localStorage), results, stats
-- `js/net.js` — live match standings over public MQTT relays (nicknames and scores only)
+- `js/net.js` — live match state over public MQTT relays (nicknames, answers and scores; no server)
 - `js/ocean.js` — pixel-art canvas ocean: zones, creatures, parallax, shrimp, descent camera
+- `js/art.js` — sprites and boat traced from the mockups
 - `js/match.js` — answer normalisation + fuzzy matching (shared with Node tools)
 - `js/sound.js` — synthesized WebAudio sound effects
 - `data/questions/*.js` — question sources; `data/questions.bundle.js` is generated
+- `data/pool.js` — the 1,000 prompts in play; the rest of the bank only serves past dailies and old dive logs
+- `fonts/vt323.ttf` — VT323 (SIL Open Font License, `fonts/OFL.txt`)
 
 ## Question format
 ```js
@@ -34,4 +37,7 @@ node tools/test.js       # every answer + alias matches itself; normalisation pr
 ```
 
 ## Multiplayer
-A 4-digit match code plus a round number seeds the prompt draw, so everyone with the code gets the same dives with no server. Standings are retained MQTT messages (expire after 7 days) on two public relays. Changing the question set changes what existing codes draw; players on different versions are told to refresh.
+A 4-digit match code plus a round number seeds the prompt draw, so everyone with the code gets the same dives with no server. Up to 6 players dive together: each prompt waits until everyone has locked in or the 25 seconds are up, then every answer sinks side by side. There is no host; every device applies the same rules to the state it hears. Messages are retained for 7 days on two public relays. Changing the question set changes what existing codes draw; players on different versions are told to refresh.
+
+## Results curve
+"Better than N%" starts from an expected spread of scores that counts as 30 dives, and every real Daily score from that day (shared anonymously over the relay) is added on top. Other modes only use the expected spread.

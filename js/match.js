@@ -3,10 +3,10 @@
   'use strict';
   const TIERS = [
     { score: 100, key: 'million', name: 'One in a Krillion', depth: 1000, color: '#f3cd66', blurb: 'One in a krillion. Nobody else went this deep.' },
-    { score: 85, key: 'deep', name: 'Deep Cut', depth: 750, color: '#946ff9', blurb: 'True obscurity. Few go this deep.' },
-    { score: 60, key: 'rare', name: 'Rare', depth: 450, color: '#e6554e', blurb: 'Genuinely uncommon. Nice pull.' },
-    { score: 30, key: 'schooler', name: 'Schooler', depth: 200, color: '#76dbfc', blurb: 'Solid. Swims with the school.' },
-    { score: 10, key: 'plankton', name: 'Plankton', depth: 30, color: '#9aaac6', blurb: 'The answer everyone blurts out.' },
+    { score: 85, key: 'deep', name: 'Deep Cut', depth: 850, color: '#946ff9', blurb: 'True obscurity. Few go this deep.' },
+    { score: 60, key: 'rare', name: 'Rare', depth: 600, color: '#e6554e', blurb: 'Genuinely uncommon. Nice pull.' },
+    { score: 30, key: 'schooler', name: 'Schooler', depth: 300, color: '#76dbfc', blurb: 'Solid. Swims with the school.' },
+    { score: 10, key: 'plankton', name: 'Plankton', depth: 100, color: '#9aaac6', blurb: 'The answer everyone blurts out.' },
   ];
   const tierOf = s => TIERS.find(t => t.score === s) || TIERS[TIERS.length - 1];
 

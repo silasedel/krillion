@@ -7,10 +7,8 @@
 <meta name="description" content="A daily ocean trivia dive. Seven prompts, 25 seconds each. Rarer answers sink deeper.">
 <meta name="theme-color" content="#0b1d36">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b1d36'/%3E%3Cpath fill='%23e8463c' d='M3 6h8v1h2v2h1v2H4v-1H2V8h1z'/%3E%3Cpath fill='%23ff8f73' d='M5 6h5v1H5z'/%3E%3Crect x='12' y='8' width='1' height='1' fill='%23111'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Pixelify+Sans:wght@400;500;600;700&family=VT323&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=21">
+<link rel="preload" href="fonts/vt323.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="css/style.css?v=22">
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
@@ -51,7 +49,7 @@
   <!-- ============ TITLE ============ -->
   <section class="screen" id="screen-title" aria-label="Title">
     <div class="title-top">
-      <h1 class="logo"><span class="logo-word">KRILLION</span></h1>
+      <h1 class="logo" aria-label="Krillion"><span class="logo-word" id="logo-word" aria-hidden="true"></span></h1>
       <p class="tagline">THE DAILY DIVE</p>
       <p class="subline">7 prompts · 25 seconds each · rarer answers sink deeper</p>
     </div>
@@ -61,13 +59,12 @@
         <p>Every prompt has dozens of right answers. Name the <b>rarest</b> one you can. You get a 3-second read, then 25 seconds. Wrong guesses are free, so keep trying until time runs out.</p>
         <p class="howto-tiers" id="howto-tiers"></p>
       </div>
-      <button class="btn-begin" id="btn-begin"><span class="tri">▼</span><span id="begin-label">BEGIN DESCENT</span><span class="tri">▼</span></button>
+      <button class="btn-begin" id="btn-begin"><i class="dn"></i><span id="begin-label">BEGIN DESCENT</span><i class="dn"></i></button>
       <nav class="title-bar">
         <span class="daily-note" id="daily-note"></span>
-        <button class="tab-btn" data-go="archive">ARCHIVE <svg class="ico"><use href="#i-cal"/></svg></button>
-        <button class="tab-btn tab-mp" data-go="multi">MULTIPLAYER <svg class="ico"><use href="#i-crew"/></svg></button>
-        <button class="tab-btn" data-go="packs">THEMED PACKS <svg class="ico"><use href="#i-cube"/></svg></button>
-        <button class="tab-btn" data-go="unlimited">UNLIMITED <svg class="ico ico-wide"><use href="#i-inf"/></svg></button>
+        <button class="tab-btn" data-go="multi">MULTIPLAYER <svg class="ico"><use href="#i-crew"/></svg></button>
+        <button class="tab-btn" data-go="packs">THEMED PACKS</button>
+        <button class="tab-btn" data-go="unlimited">UNLIMITED <span class="inf">∞</span></button>
       </nav>
     </div>
   </section>
@@ -87,10 +84,12 @@
         <div class="q-box">
           <p class="prompt-no" id="prompt-no">PROMPT 1 OF 7</p>
           <p id="q-text">…</p>
+          <p class="q-hint"><i class="dn"></i> rarer answers sink deeper <i class="dn"></i></p>
         </div>
         <div class="intro-pill" id="intro-pill">descending · the clock starts in <b id="intro-n">2</b></div>
         <ul class="tried" id="tried"></ul>
         <div class="dock">
+        <div class="lock-box" id="lock-box" hidden aria-live="polite"><p class="lk-line" id="lk-line"></p><ul class="lk-crew" id="lk-crew"></ul></div>
         <div class="suggest-box" id="suggest-box" hidden aria-live="polite">
           <p class="sg-line"><span class="sg-typed" id="sg-typed"></span> <span class="sg-arrow">→</span> <span class="sg-fix" id="sg-fix"></span></p>
           <p class="sg-sub">submit again to confirm · or edit</p>
@@ -127,7 +126,6 @@
         <p class="reveal-answer" id="reveal-answer">"Scarf"</p>
         <p class="reveal-pts" id="reveal-pts">+10 PTS · sink 100m</p>
         <p class="reveal-blurb" id="reveal-blurb"></p>
-        <ol class="standings compact" id="rev-race" hidden></ol>
         </div>
         <button class="btn btn-wide" id="btn-descend">DESCEND</button>
       </div>
@@ -137,11 +135,19 @@
   <!-- sinking answer + drifting depth labels (game only) -->
   <div class="depth-labels" id="depth-labels" aria-hidden="true"></div>
   <div class="tier-lines" id="tier-lines" aria-hidden="true"></div>
+  <div class="sink-start" id="sink-start" aria-hidden="true"></div>
   <div class="sink" id="sink" hidden aria-live="polite">
     <div class="sink-inner">
-      <div class="sink-card"><span id="sink-text"></span><span class="sink-caret">▼</span></div>
+      <div class="sink-card"><span id="sink-text"></span><i class="dn sink-caret"></i></div>
       <span class="sink-tag" id="sink-tag" hidden></span>
     </div>
+  </div>
+
+  <!-- multiplayer: everyone's answers side by side, each as deep as it sank -->
+  <div class="race" id="race" hidden>
+    <div class="race-lines" id="race-lines" aria-hidden="true"></div>
+    <div class="race-lanes" id="race-lanes" aria-live="polite"></div>
+    <div class="race-foot"><p id="race-note"></p><button class="btn btn-wide" id="btn-race">NEXT</button></div>
   </div>
 
   <!-- depth gauge (game only) -->
@@ -153,22 +159,26 @@
 
   <!-- ============ RESULTS ============ -->
   <section class="screen" id="screen-results" aria-label="Results">
+    <div class="ghost-title" aria-hidden="true"><span class="ghost-logo">KRILLION</span><span class="ghost-tag">THE DAILY DIVE</span><span class="ghost-sub">7 prompts · 25 seconds each · rarer answers sink deeper</span></div>
     <div class="res-col">
+      <div class="res-hero">
       <header class="res-top">
         <span class="mini-logo">KRILLION</span>
         <span class="res-mode" id="res-mode">DIVE #1 COMPLETE</span>
       </header>
       <p class="res-score"><b id="res-score">0</b><span class="res-depth" id="res-depth">-0m</span></p>
-      <p class="res-zone" id="res-zone"></p>
+      <div class="spread" id="spread"></div>
+      <p class="res-pct" id="res-pct"></p>
+      </div>
 
       <div id="res-race" hidden>
-        <h2 class="sec-h">STANDINGS</h2>
+        <h2 class="sec-h">FINAL SCORES</h2>
         <ol class="standings" id="res-standings"></ol>
       </div>
       <button class="btn-again" id="btn-again"><b id="again-label">DIVE AGAIN</b><span id="again-sub"></span></button>
 
-      <h2 class="sec-h">DIVE LOG <span>DEEPER ↓ RARER</span></h2>
-      <svg class="dive-chart" id="dive-chart" viewBox="0 0 480 270" role="img" aria-label="Points per prompt"></svg>
+      <h2 class="sec-h">DIVE LOG <span>DEEPER = RARER</span></h2>
+      <svg class="dive-chart" id="dive-chart" viewBox="0 0 448 271" role="img" aria-label="Points per prompt"></svg>
 
       <h2 class="sec-h">THE BEARING</h2>
       <ul class="bearing" id="bearing"></ul>
@@ -219,7 +229,7 @@
       <div class="sheet-head"><h2><svg class="ico"><use href="#i-crew"/></svg> MULTIPLAYER</h2><button class="icon-btn" data-go="title" aria-label="Back"><svg><use href="#i-close"/></svg></button></div>
 
       <div id="mp-join">
-        <p class="sheet-sub">Same code, same 7 prompts. Any number of divers, as many rounds as you like.</p>
+        <p class="sheet-sub">Same code, same 7 prompts, all at the same time. Up to 6 divers, as many rounds as you like.</p>
         <label class="mp-label" for="mp-name">NICKNAME</label>
         <input class="mp-in" id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false">
         <div class="mp-ways">
@@ -231,7 +241,7 @@
           </form>
         </div>
         <p class="mp-error" id="mp-error" role="alert"></p>
-        <p class="fine">Nicknames and scores pass through a public relay. Don't use your real name.</p>
+        <p class="fine">Nicknames, answers and scores pass through a public relay. Don't use your real name.</p>
       </div>
 
       <div id="mp-room" hidden>
@@ -240,12 +250,13 @@
           <button class="btn" id="mp-copy" type="button">COPY INVITE</button>
         </div>
         <div class="mp-tabs">
-          <button class="ab-chip" id="mp-tab-round" type="button">MATCH ROUNDS</button>
+          <button class="ab-chip" id="mp-tab-round" type="button">PLAY TOGETHER</button>
           <button class="ab-chip" id="mp-tab-daily" type="button">DAILY DIVE</button>
         </div>
-        <div class="cal-nav" id="mp-rounds"><button class="btn btn-ghost small" id="mp-prev" aria-label="Previous round">◂</button><span id="mp-round" aria-live="polite"></span><button class="btn btn-ghost small" id="mp-next" aria-label="Next round">▸</button></div>
+        <p class="mp-hint" id="mp-hint"></p>
         <ol class="standings" id="mp-standings"></ol>
-        <button class="btn-begin mp-dive" id="mp-dive"><span class="tri">▼</span><span id="mp-dive-label">DIVE</span><span class="tri">▼</span></button>
+        <button class="btn-begin mp-dive" id="mp-dive"><i class="dn"></i><span id="mp-dive-label">DIVE</span><i class="dn"></i></button>
+        <button class="link-btn small" id="mp-solo" type="button" hidden></button>
         <div class="mp-foot"><span class="mp-status" id="mp-status" role="status"></span><button class="link-btn small" id="mp-leave" type="button">LEAVE MATCH</button></div>
       </div>
     </div>
@@ -253,20 +264,22 @@
 
   <!-- ============ MENU DRAWER ============ -->
   <div class="overlay" id="menu" hidden>
-    <nav class="drawer" aria-label="Menu">
-      <div class="sheet-head"><h2>MENU</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-      <button class="menu-item" data-act="home"><svg class="ico"><use href="#i-home"/></svg> HOME</button>
-      <button class="menu-item" data-act="daily"><svg class="ico"><use href="#i-play"/></svg> DAILY DIVE</button>
-      <button class="menu-item" data-act="multi"><svg class="ico"><use href="#i-crew"/></svg> MULTIPLAYER</button>
-      <button class="menu-item" data-act="unlimited"><svg class="ico ico-wide"><use href="#i-inf"/></svg> UNLIMITED</button>
-      <button class="menu-item" data-act="packs"><svg class="ico"><use href="#i-cube"/></svg> THEMED PACKS</button>
-      <button class="menu-item" data-act="archive"><svg class="ico"><use href="#i-cal"/></svg> ARCHIVE</button>
-      <button class="menu-item" data-act="stats"><svg class="ico"><use href="#i-chart"/></svg> STATISTICS</button>
-      <button class="menu-item" data-act="settings"><svg class="ico"><use href="#i-gear"/></svg> SETTINGS</button>
-      <button class="menu-item" data-act="help"><svg class="ico"><use href="#i-help"/></svg> HOW TO PLAY</button>
-      <button class="menu-item danger" data-act="restart" id="menu-restart"><svg class="ico"><use href="#i-restart"/></svg> RESTART DIVE</button>
-      <button class="menu-item danger" data-act="quit" id="menu-quit"><svg class="ico"><use href="#i-close"/></svg> QUIT DIVE</button>
-      <p class="menu-foot" id="menu-foot"></p>
+    <nav class="menu-box" role="dialog" aria-modal="true" aria-label="Menu">
+      <p class="mn-k">KRILLION</p><h2 class="mn-t">MENU</h2>
+      <button class="mn-x" data-close aria-label="Close">X</button>
+      <h3 class="mn-h">DIVE IN</h3>
+      <div class="tiles">
+        <button class="tile" data-act="daily"><svg viewBox="0 0 6 8" width="12" height="16" aria-hidden="true"><path d="M2.5 0h1v5h-1zM0 5h6v1H0zM1 6h4v1H1zM2 7h2v1H2z"/></svg><span>DAILY DIVE</span></button>
+        <button class="tile" data-act="unlimited"><span class="mn-inf" aria-hidden="true">∞</span><span>UNLIMITED</span></button>
+        <button class="tile" data-act="multi"><img class="pix" id="mn-puffer" width="32" height="19" alt=""><span>MULTIPLAYER</span></button>
+        <button class="tile" data-act="packs"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M0 0h6v6H0zM10 0h6v6h-6zM0 10h6v6H0zM10 10h6v6h-6z"/></svg><span>THEMED PACKS</span></button>
+        <button class="tile" data-act="settings"><svg viewBox="0 0 18 18" width="18" height="18" aria-hidden="true"><path d="M7 0h4v2h2V1h2v1h1v2h-1v2h1v1h2v4h-2v1h-1v2h1v2h-1v1h-2v-1h-2v2H7v-2H5v1H3v-1H2v-2h1v-2H2v-1H0V7h2V6h1V4H2V2h1V1h2v1h2zM7 7v4h4V7z"/></svg><span>SETTINGS</span></button>
+      </div>
+      <div class="mn-acts" id="menu-acts" hidden>
+        <button class="mn-row" data-act="restart" id="menu-restart">RESTART DIVE</button>
+        <button class="mn-row" data-act="quit" id="menu-quit">QUIT DIVE</button>
+      </div>
+      <p class="mn-foot">one in a krillion.</p>
     </nav>
   </div>
 
@@ -282,14 +295,16 @@
   <div class="zone-banner" id="zone-banner"></div>
 </div>
 
-<script src="js/db.js?v=21"></script>
-<script src="data/questions.bundle.js?v=21"></script>
-<script src="data/difficulty.js?v=21"></script>
-<script src="data/wording.js?v=21"></script>
-<script src="js/match.js?v=21"></script>
-<script src="js/sound.js?v=21"></script>
-<script src="js/ocean.js?v=21"></script>
-<script src="js/net.js?v=21"></script>
-<script src="js/game.js?v=21"></script>
+<script src="js/db.js?v=22"></script>
+<script src="data/questions.bundle.js?v=22"></script>
+<script src="data/difficulty.js?v=22"></script>
+<script src="data/wording.js?v=22"></script>
+<script src="js/match.js?v=22"></script>
+<script src="js/sound.js?v=22"></script>
+<script src="data/pool.js?v=22"></script>
+<script src="js/art.js?v=22"></script>
+<script src="js/ocean.js?v=22"></script>
+<script src="js/net.js?v=22"></script>
+<script src="js/game.js?v=22"></script>
 </body>
 </html>

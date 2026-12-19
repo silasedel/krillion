@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Pixelify+Sans:wght@400;500;600;700&family=VT323&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/style.css?v=20">
+<link rel="stylesheet" href="css/style.css?v=21">
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
@@ -23,6 +23,7 @@
     <symbol id="i-mute" viewBox="0 0 16 16"><path d="M1 6h3v4H1zM4 5h1v6H4zM5 4h1v8H5zM6 3h2v10H6zM10 5h1v1h-1zM11 6h1v1h-1zM12 7h1v2h-1zM13 6h1v1h-1zM14 5h1v1h-1zM11 9h1v1h-1zM10 10h1v1h-1zM13 9h1v1h-1zM14 10h1v1h-1z"/></symbol>
     <symbol id="i-cal" viewBox="0 0 16 16"><path d="M4 1h2v2H4zM10 1h2v2h-2zM1 3h14v12H1zm2 4v6h10V7z"/><path d="M4 8h2v2H4zM7 8h2v2H7zM10 8h2v2h-2zM4 11h2v1H4zM7 11h2v1H7z"/></symbol>
     <symbol id="i-cube" viewBox="0 0 16 16"><path d="M7 1h2v1h2v1h2v1h1v8h-1v1h-2v1H9v1H7v-1H5v-1H3v-1H2V4h1V3h2V2h2zm0 2v1H5v1H4v1h1v1h2v1h2V7h2V6h1V5h-1V4H9V3zM4 8v4h1v1h2V10H6V9H4zm5 2v3h2v-1h1V8h-2v1H9z"/></symbol>
+    <symbol id="i-crew" viewBox="0 0 16 16"><path d="M4 2h3v1h1v3H7v1H4V6H3V3h1zM2 8h7v1h1v5H1V9h1zM11 4h3v1h1v2h-1v1h-3zM11 9h3v1h1v4h-4z"/></symbol>
     <symbol id="i-inf" viewBox="0 0 18 16"><path d="M2 5h4v1h1v1h1v1h2V7h1V6h1V5h4v1h1v4h-1v1h-4v-1h-1V9h-1V8H8v1H7v1H6v1H2v-1H1V6h1zm1 2v2h3V7zm9 0v2h3V7z"/></symbol>
     <symbol id="i-chart" viewBox="0 0 16 16"><path d="M2 9h3v5H2zM7 4h3v10H7zM12 7h3v7h-3z"/></symbol>
     <symbol id="i-play" viewBox="0 0 16 16"><path d="M4 2h2v1h2v1h2v1h2v1h2v4h-2v1h-2v1H8v1H6v1H4z"/></symbol>
@@ -64,6 +65,7 @@
       <nav class="title-bar">
         <span class="daily-note" id="daily-note"></span>
         <button class="tab-btn" data-go="archive">ARCHIVE <svg class="ico"><use href="#i-cal"/></svg></button>
+        <button class="tab-btn tab-mp" data-go="multi">MULTIPLAYER <svg class="ico"><use href="#i-crew"/></svg></button>
         <button class="tab-btn" data-go="packs">THEMED PACKS <svg class="ico"><use href="#i-cube"/></svg></button>
         <button class="tab-btn" data-go="unlimited">UNLIMITED <svg class="ico ico-wide"><use href="#i-inf"/></svg></button>
       </nav>
@@ -125,6 +127,7 @@
         <p class="reveal-answer" id="reveal-answer">"Scarf"</p>
         <p class="reveal-pts" id="reveal-pts">+10 PTS · sink 100m</p>
         <p class="reveal-blurb" id="reveal-blurb"></p>
+        <ol class="standings compact" id="rev-race" hidden></ol>
         </div>
         <button class="btn btn-wide" id="btn-descend">DESCEND</button>
       </div>
@@ -158,6 +161,12 @@
       <p class="res-score"><b id="res-score">0</b><span class="res-depth" id="res-depth">-0m</span></p>
       <p class="res-zone" id="res-zone"></p>
 
+      <div id="res-race" hidden>
+        <h2 class="sec-h">STANDINGS</h2>
+        <ol class="standings" id="res-standings"></ol>
+      </div>
+      <button class="btn-again" id="btn-again"><b id="again-label">DIVE AGAIN</b><span id="again-sub"></span></button>
+
       <h2 class="sec-h">DIVE LOG <span>DEEPER ↓ RARER</span></h2>
       <svg class="dive-chart" id="dive-chart" viewBox="0 0 480 270" role="img" aria-label="Points per prompt"></svg>
 
@@ -177,7 +186,7 @@
       <p class="logbook small">NEXT DAILY DIVE IN <b id="st-next">--:--:--</b></p>
 
       <nav class="res-nav">
-        <button class="tab-btn" id="btn-again">PLAY AGAIN</button>
+        <button class="tab-btn" id="btn-res-match">MULTIPLAYER</button>
         <button class="tab-btn" id="btn-res-archive">ARCHIVE</button>
         <button class="tab-btn" id="btn-stats2">STATS</button>
         <button class="tab-btn" id="btn-res-home">HOME</button>
@@ -204,12 +213,51 @@
     </div>
   </section>
 
+  <!-- ============ MULTIPLAYER ============ -->
+  <section class="screen" id="screen-multi" aria-label="Multiplayer">
+    <div class="sheet">
+      <div class="sheet-head"><h2><svg class="ico"><use href="#i-crew"/></svg> MULTIPLAYER</h2><button class="icon-btn" data-go="title" aria-label="Back"><svg><use href="#i-close"/></svg></button></div>
+
+      <div id="mp-join">
+        <p class="sheet-sub">Same code, same 7 prompts. Any number of divers, as many rounds as you like.</p>
+        <label class="mp-label" for="mp-name">NICKNAME</label>
+        <input class="mp-in" id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false">
+        <div class="mp-ways">
+          <button class="btn btn-pink" id="mp-create" type="button">START A MATCH</button>
+          <span class="mp-or">or</span>
+          <form id="mp-join-form" autocomplete="off">
+            <input class="mp-in" id="mp-code-in" type="text" maxlength="12" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="4-DIGIT CODE" aria-label="4-digit match code">
+            <button class="btn" type="submit">JOIN</button>
+          </form>
+        </div>
+        <p class="mp-error" id="mp-error" role="alert"></p>
+        <p class="fine">Nicknames and scores pass through a public relay. Don't use your real name.</p>
+      </div>
+
+      <div id="mp-room" hidden>
+        <div class="mp-top">
+          <div><span class="mp-label">MATCH CODE</span><b class="mp-code" id="mp-code"></b></div>
+          <button class="btn" id="mp-copy" type="button">COPY INVITE</button>
+        </div>
+        <div class="mp-tabs">
+          <button class="ab-chip" id="mp-tab-round" type="button">MATCH ROUNDS</button>
+          <button class="ab-chip" id="mp-tab-daily" type="button">DAILY DIVE</button>
+        </div>
+        <div class="cal-nav" id="mp-rounds"><button class="btn btn-ghost small" id="mp-prev" aria-label="Previous round">◂</button><span id="mp-round" aria-live="polite"></span><button class="btn btn-ghost small" id="mp-next" aria-label="Next round">▸</button></div>
+        <ol class="standings" id="mp-standings"></ol>
+        <button class="btn-begin mp-dive" id="mp-dive"><span class="tri">▼</span><span id="mp-dive-label">DIVE</span><span class="tri">▼</span></button>
+        <div class="mp-foot"><span class="mp-status" id="mp-status" role="status"></span><button class="link-btn small" id="mp-leave" type="button">LEAVE MATCH</button></div>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ MENU DRAWER ============ -->
   <div class="overlay" id="menu" hidden>
     <nav class="drawer" aria-label="Menu">
       <div class="sheet-head"><h2>MENU</h2><button class="icon-btn" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
       <button class="menu-item" data-act="home"><svg class="ico"><use href="#i-home"/></svg> HOME</button>
       <button class="menu-item" data-act="daily"><svg class="ico"><use href="#i-play"/></svg> DAILY DIVE</button>
+      <button class="menu-item" data-act="multi"><svg class="ico"><use href="#i-crew"/></svg> MULTIPLAYER</button>
       <button class="menu-item" data-act="unlimited"><svg class="ico ico-wide"><use href="#i-inf"/></svg> UNLIMITED</button>
       <button class="menu-item" data-act="packs"><svg class="ico"><use href="#i-cube"/></svg> THEMED PACKS</button>
       <button class="menu-item" data-act="archive"><svg class="ico"><use href="#i-cal"/></svg> ARCHIVE</button>
@@ -234,13 +282,14 @@
   <div class="zone-banner" id="zone-banner"></div>
 </div>
 
-<script src="js/db.js?v=20"></script>
-<script src="data/questions.bundle.js?v=20"></script>
-<script src="data/difficulty.js"></script>
-<script src="data/wording.js"></script>
-<script src="js/match.js?v=20"></script>
-<script src="js/sound.js?v=20"></script>
-<script src="js/ocean.js?v=20"></script>
-<script src="js/game.js?v=20"></script>
+<script src="js/db.js?v=21"></script>
+<script src="data/questions.bundle.js?v=21"></script>
+<script src="data/difficulty.js?v=21"></script>
+<script src="data/wording.js?v=21"></script>
+<script src="js/match.js?v=21"></script>
+<script src="js/sound.js?v=21"></script>
+<script src="js/ocean.js?v=21"></script>
+<script src="js/net.js?v=21"></script>
+<script src="js/game.js?v=21"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path'), vm = require('vm');
 const SCORES = new Set([10, 30, 60, 85, 100]); // the 15 "Too Clever" tier is retired
 const DIFFS = new Set(['easy', 'medium', 'hard']);
-const PACKS = new Set(['geography', 'movies', 'sports', 'gaming', 'science', 'music', 'language', 'general', 'pop', 'fun']);
+const PACKS = new Set(['geography', 'movies', 'sports', 'gaming', 'science', 'music', 'language', 'general', 'pop', 'fun', 'minecraft', 'horses']);
 const norm = require('../js/match.js').norm; // same normalisation the game uses
 let files = process.argv.slice(2);
 const dir = path.join(__dirname, '..', 'data', 'questions');

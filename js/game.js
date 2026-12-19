@@ -17,15 +17,14 @@
     { key: 'movies', name: 'Movies & TV', blurb: 'Directors, franchises, characters and the small screen.' },
     { key: 'sports', name: 'Sports', blurb: 'Teams, tournaments, legends and the rules of the game.' },
     { key: 'gaming', name: 'Gaming', blurb: 'Pokémon, Minecraft, Nintendo, consoles and classics.' },
+    { key: 'minecraft', name: 'Minecraft', blurb: 'Mobs, blocks, redstone, the Nether and every way to die.' },
+    { key: 'horses', name: 'Horses', blurb: 'Tack, coats, gaits, famous horses and barn life.' },
     { key: 'science', name: 'Science & Nature', blurb: 'Elements, planets, the human body and the animal kingdom.' },
     { key: 'music', name: 'Music', blurb: 'Instruments, bands, albums, composers and musicals.' },
     { key: 'language', name: 'Language & Lit', blurb: 'Words, alphabets, languages and literature.' },
     { key: 'pop', name: 'Pop Culture', blurb: 'Celebrities, internet, apps, snacks and everything trending.' },
     { key: 'fun', name: 'Fun & Random', blurb: 'Things that use suction, junk-drawer finds, Minecraft blocks and more.' },
   ];
-  const ALL_PACKS = [...PACKS.map(p => p.key), 'general'];
-  const FUN_PACKS = ['pop', 'fun'];                              // every dive gets one of each
-  const DIFF_RANK = { easy: 0, medium: 1, hard: 2 };
 
   // ---------- question pool ----------
   const QS = (window.KRILLION.questions || []).slice().sort((a, b) => a.id < b.id ? -1 : 1);
@@ -42,6 +41,10 @@
   const isVague = q => /^(name|give) (something|anything|a thing|an object|an item)\b/i.test(q.q);
   const FALLBACK = { easy: ['easy', 'medium', 'hard'], medium: ['medium', 'easy', 'hard'], hard: ['hard', 'medium', 'easy'] };
   const BY_ID = new Map(QS.map(q => [q.id, q]));
+  // Minecraft and horse prompts count as their own topics, including the older ones filed under other packs.
+  const HORSE_IDS = new Set(['sci-0149', 'spo-0062', 'spo-0063']);
+  QS.forEach(q => { q.topic = /\bminecraft\b/i.test(q.q) ? 'minecraft' : HORSE_IDS.has(q.id) ? 'horses' : q.pack; });
+  const inPack = (q, key) => q.pack === key || q.topic === key;
 
   // ---------- RNG ----------
   function strHash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -68,8 +71,13 @@
   // Daily & Unlimited draw each prompt's topic at random with these weights: thinking topics lead,
   // entertainment trails, and any dive can come out science-heavy, geography-heavy or mixed.
   const WEIGHTS = { science: 3, geography: 2.6, general: 2, language: 1.4, fun: 1.3, sports: 0.9, gaming: 0.9, pop: 0.9, music: 0.6, movies: 0.45 };
-  function pickPack(rand, exclude) {
-    const opts = Object.entries(WEIGHTS).filter(([p]) => !exclude.has(p));
+  // From this date on (and in Unlimited and multiplayer right away) Minecraft and horses are topics too, each
+  // about 25% likelier than the average topic. Earlier dailies keep the old draw, so past dives never change.
+  const TOPICS_FROM = '2026-12-20';
+  const TOPIC_WEIGHTS = { ...WEIGHTS, minecraft: 1.85, horses: 1.85 };
+  const CAPPED = ['minecraft', 'horses']; // at most two of each per dive
+  function pickPack(rand, exclude, weights = WEIGHTS) {
+    const opts = Object.entries(weights).filter(([p]) => !exclude.has(p));
     let x = rand() * opts.reduce((n, [, w]) => n + w, 0);
     for (const [p, w] of opts) { if ((x -= w) <= 0) return p; }
     return opts[opts.length - 1][0];
@@ -79,7 +87,35 @@
   const casualOK = q => q.diff === 'easy' && !isFandom(q);
   const ENTERTAINMENT = ['pop', 'movies', 'music'];
 
+  // topics that may not be drawn again in this dive
+  const fullTopics = picks => new Set([
+    ...(picks.filter(q => ENTERTAINMENT.includes(q.topic)).length >= 2 ? ENTERTAINMENT : []),
+    ...CAPPED.filter(t => picks.filter(q => q.topic === t).length >= 2)]);
+
+  // An endless series of dives from one seed, the same on every device. Each topic is walked in a seeded order,
+  // so a prompt only comes back once its whole topic has been used.
+  const seriesCache = new Map();
+  function seriesIds(seed, n) {
+    let c = seriesCache.get(seed);
+    if (!c) seriesCache.set(seed, c = { r: rng(strHash(seed)), topics: {}, dives: [] });
+    const topic = t => c.topics[t] || (c.topics[t] = { at: 0, qs: shuffle(QS.filter(q => q.topic === t && casualOK(q)), rng(strHash(seed + '|' + t))) });
+    while (c.dives.length < n) {
+      const allowVague = c.dives.length % 3 === 0, picks = [];
+      for (let tries = 0; picks.length < PER_GAME && tries < 200; tries++) {
+        const T = topic(pickPack(c.r, fullTopics(picks), TOPIC_WEIGHTS));
+        for (let k = 0; k < T.qs.length; k++) {
+          const q = T.qs[(T.at + k) % T.qs.length];
+          if (picks.includes(q) || (isVague(q) && (!allowVague || picks.some(isVague)))) continue;
+          picks.push(q); T.at = (T.at + k + 1) % T.qs.length; break;
+        }
+      }
+      c.dives.push(picks.map(q => q.id));
+    }
+    return c.dives[n - 1];
+  }
+
   function dailyIds(key) {
+    if (key >= TOPICS_FROM) return seriesIds('krillion-daily-v4', Math.round((parseKey(key) - parseKey(TOPICS_FROM)) / 86400000) + 1);
     const d = Math.max(0, dayIndex(key));
     const r = rng(strHash('krillion-daily-v3-' + key));
     const allowVague = d % 3 === 0; // "Name something that…" at most one, on some days only
@@ -100,7 +136,7 @@
   }
   function randomIds(pack) {
     const recent = new Set(store.recent);
-    let pool = QS.filter(q => !pack || q.pack === pack);
+    let pool = QS.filter(q => !pack || inPack(q, pack));
     let fresh = pool.filter(q => !recent.has(q.id));
     if (fresh.length < PER_GAME * 4) { // most seen: prefer the least recently played
       const pos = new Map(store.recent.map((id, i) => [id, i]));
@@ -113,9 +149,8 @@
       const allowVague = Math.random() < 1 / 3; // "Name something that…" only in about a third of dives
       const ok = x => casualOK(x) && !picks.includes(x) && !(isVague(x) && (!allowVague || picks.some(isVague)));
       for (let tries = 0; picks.length < PER_GAME && tries < 60; tries++) {
-        const ent = picks.filter(q => ENTERTAINMENT.includes(q.pack)).length;
-        const p = pickPack(Math.random, new Set(ent >= 2 ? ENTERTAINMENT : []));
-        const q = sh.find(x => x.pack === p && ok(x)); if (q) picks.push(q);
+        const p = pickPack(Math.random, fullTopics(picks), TOPIC_WEIGHTS);
+        const q = sh.find(x => x.topic === p && ok(x)); if (q) picks.push(q);
       }
       for (const q of sh) { if (picks.length >= PER_GAME) break; if (ok(q)) picks.push(q); }
     }
@@ -125,7 +160,7 @@
 
   // ---------- persistence ----------
   const SKEY = 'krillion.v1';
-  const DEFAULTS = () => ({ v: 1, settings: { sound: true, volume: 0.5, ambience: true, motion: 'full', showMeta: true }, daily: {}, archive: {}, history: [], recent: [], active: null, tiers: {}, seenHelp: false });
+  const DEFAULTS = () => ({ v: 1, settings: { sound: true, volume: 0.5, ambience: true, motion: 'full', showMeta: true }, daily: {}, archive: {}, history: [], recent: [], active: null, tiers: {}, seenHelp: false, mp: { pid: '', name: '', code: '' }, rooms: {} });
   let store = DEFAULTS();
   function load() {
     try { const raw = localStorage.getItem(SKEY); if (raw) { const s = JSON.parse(raw); store = Object.assign(DEFAULTS(), s); store.settings = Object.assign(DEFAULTS().settings, s.settings || {}); } } catch (e) { /* private mode */ }
@@ -137,9 +172,11 @@
   let tickTimer = null, lastTickSec = -1;
 
   function newGame(mode, key) {
-    const ids = mode === 'daily' || mode === 'archive' ? dailyIds(key) : randomIds(mode === 'pack' ? key : null);
+    const m = mode === 'multi' ? parseInvite(key) : null;
+    const ids = m ? seriesIds('krillion-match-v1-' + m.code, m.round) : mode === 'daily' || mode === 'archive' ? dailyIds(key) : randomIds(mode === 'pack' ? key : null);
     return { mode, key, ids, idx: 0, results: [], score: 0, depth: 0, phase: 'answering', phaseEnd: Date.now() + ANSWER_MS, input: '', tries: [], startedAt: Date.now() };
   }
+  const oneShot = () => G && (G.mode === 'daily' || G.mode === 'multi'); // one scored attempt: no restart, no pausing
   const curQ = () => BY_ID.get(G.ids[G.idx]);
 
   function startGame(mode, key) {
@@ -149,12 +186,14 @@
       key = todayKey();
       if (store.daily[key]) { return showResults(store.daily[key]); }
     }
+    if (mode === 'multi') { const e = matchEntry(key); if (e) return showResults(e); }
     G = newGame(mode, key);
     store.active = G; save();
     Sound.start();
     Ocean.setDepth(0, { instant: true });
     showGame(true);
     beginQuestion(0, true);
+    syncMatch();
   }
 
   const INTRO_MS = 2200;
@@ -231,12 +270,14 @@
     G.sinkFrom = G.depth; G.score += ans.score; G.depth += t.depth;
     store.tiers[ans.score] = (store.tiers[ans.score] || 0) + 1;
     Sound.correct(ans.score);
+    syncMatch();
     sink();
   }
 
   function miss(reason) {
     G.results[G.idx] = { id: G.ids[G.idx], answer: null, input: G.tries[G.tries.length - 1] || '', score: 0, tries: G.tries.slice(), reason };
     setPhase('reveal'); save();
+    syncMatch();
     Sound.miss();
     renderReveal(true);
   }
@@ -262,7 +303,7 @@
     if (G.mode === 'archive') { const a = store.archive[G.key] || { best: 0, plays: 0 }; a.plays++; a.best = Math.max(a.best, entry.score); store.archive[G.key] = a; entry.dayNo = dayIndex(G.key) + 1; }
     store.history.push(entry); if (store.history.length > 400) store.history.splice(0, store.history.length - 400);
     store.recent = [...store.recent.filter(id => !G.ids.includes(id)), ...G.ids].slice(-600);
-    store.active = null; G = null; save();
+    store.active = null; G = null; recordMatch(entry); save();
     if (silent) return;
     Sound.finish();
     showResults(entry, true);
@@ -276,10 +317,11 @@
   // Throw away a practice dive (Unlimited / Pack / Archive) without recording it.
   function discardDive() { store.active = null; G = null; save(); Ocean.setDepth(0, { instant: true }); }
   const DAILY_LEAVE = "Leave today's Daily Dive? You only get one attempt a day, so it ends now and scores what you have so far.";
+  const MATCH_LEAVE = 'Leave this match dive? Everyone gets one attempt per round, so it ends now and scores what you have so far.';
   // Leave the current dive (confirming when needed), then run fn.
   function leaveThen(fn) {
     if (!G) return fn();
-    if (G.mode === 'daily') return confirmBox(DAILY_LEAVE, () => { abandon(true); fn(); });
+    if (oneShot()) return confirmBox(G.mode === 'daily' ? DAILY_LEAVE : MATCH_LEAVE, () => { abandon(true); fn(); });
     const answered = G.results.filter(Boolean).length;
     if (!answered) { discardDive(); return fn(); }
     confirmBox('Quit this dive? Its progress will be thrown away.', () => { discardDive(); fn(); });
@@ -289,6 +331,7 @@
     if (!G) return;
     Sound.click();
     if (G.mode === 'daily') return toast("The Daily Dive can't be restarted. It's one attempt per day.");
+    if (G.mode === 'multi') return toast("A match dive can't be restarted. It's one attempt per round.");
     const { mode, key } = G;
     const go = () => { discardDive(); startGame(mode, key); };
     if (!G.results.filter(Boolean).length) return go();
@@ -383,7 +426,7 @@
       $('#reveal-blurb').textContent = r.reason === 'skip' ? 'Skipped. Every answer is in the dive log at the end.' : 'No catch this time.';
     }
     $('#btn-descend').innerHTML = G.idx < PER_GAME - 1 ? 'DESCEND <span class="tri">▼</span>' : 'SURFACE <span class="tri">▲</span>';
-    drawTierIcon(t ? t.key : null);
+    drawTierIcon(t ? t.key : null); renderStandings();
     document.body.classList.remove('intro');
     renderHud(); if (G.idx === PER_GAME - 1) $('#pips').dataset.label = 'DIVE COMPLETE';
     $('#btn-descend').disabled = false;
@@ -518,7 +561,8 @@
     $('#screen-results').scrollTop = 0;
     const modeLabel = entry.mode === 'daily' ? `DIVE #${entry.dayNo} COMPLETE`
       : entry.mode === 'archive' ? `ARCHIVE DIVE #${entry.dayNo} COMPLETE`
-      : entry.mode === 'pack' ? `${(PACKS.find(p => p.key === entry.key) || {}).name || entry.key} PACK COMPLETE`.toUpperCase() : 'UNLIMITED DIVE COMPLETE';
+      : entry.mode === 'pack' ? `${(PACKS.find(p => p.key === entry.key) || {}).name || entry.key} PACK COMPLETE`.toUpperCase()
+      : entry.mode === 'multi' ? `MATCH ${parseInvite(entry.key).code} · ROUND ${parseInvite(entry.key).round}` : 'UNLIMITED DIVE COMPLETE';
     $('#res-mode').textContent = modeLabel;
     countUp($('#res-score'), entry.score, fresh ? 900 : 0);
     $('#res-depth').textContent = `-${fmt(entry.depth)}m`;
@@ -547,7 +591,9 @@
       li.querySelector('.catch-head').addEventListener('click', () => toggleLog(li, q, r));
       list.appendChild(li);
     });
-    $('#btn-again').textContent = entry.mode === 'pack' ? 'PLAY PACK AGAIN' : entry.mode === 'daily' ? 'PLAY UNLIMITED' : 'PLAY AGAIN';
+    $('#again-label').textContent = entry.mode === 'pack' ? 'PLAY PACK AGAIN' : entry.mode === 'multi' ? `DIVE AGAIN · ROUND ${nextRound(parseInvite(entry.key).code, parseInvite(entry.key).round)}` : 'DIVE AGAIN';
+    $('#again-sub').textContent = entry.mode === 'multi' ? 'same new prompts for everyone in the match' : entry.mode === 'pack' ? '7 new prompts from this pack' : '7 new prompts · unlimited';
+    $('#res-race').hidden = !entryBoard(entry); $('#btn-res-match').textContent = store.mp.code ? 'MATCH' : 'MULTIPLAYER'; renderStandings();
     updateCountdown();
     setTimeout(() => $('#btn-share').focus({ preventScroll: true }), 60);
   }
@@ -609,16 +655,15 @@
 
   function shareText(e) {
     const sq = { 0: '⬛', 10: '🟦', 15: '🟩', 30: '🟨', 60: '🟧', 85: '🟥', 100: '🟪' };
-    const head = e.mode === 'daily' || e.mode === 'archive' ? `KRILLION #${e.dayNo}${e.mode === 'archive' ? ' (archive)' : ''}` : e.mode === 'pack' ? `KRILLION · ${(PACKS.find(p => p.key === e.key) || {}).name} pack` : 'KRILLION · Unlimited';
-    return `${head} 🦐\n${e.score}/700 · -${fmt(e.depth)}m\n${e.results.map(r => sq[r.score] || '⬛').join('')}`;
+    const head = e.mode === 'daily' || e.mode === 'archive' ? `KRILLION #${e.dayNo}${e.mode === 'archive' ? ' (archive)' : ''}` : e.mode === 'pack' ? `KRILLION · ${(PACKS.find(p => p.key === e.key) || {}).name} pack` : e.mode === 'multi' ? `KRILLION · Match ${parseInvite(e.key).code} round ${parseInvite(e.key).round}` : 'KRILLION · Unlimited';
+    return `${head} 🦐\n${e.score}/700 · -${fmt(e.depth)}m\n${e.results.map(r => sq[r.score] || '⬛').join('')}${e.mode === 'multi' ? `\nSame dive: ${inviteUrl(e.key)}` : ''}`;
   }
-  async function copyShare() {
-    if (!resultsEntry) return;
-    const txt = shareText(resultsEntry);
-    try { await navigator.clipboard.writeText(txt); toast('Result copied to clipboard'); }
-    catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast('Result copied to clipboard'); } catch (x) { toast('Copy failed'); } ta.remove(); }
+  async function copyText(txt, done) {
+    try { await navigator.clipboard.writeText(txt); toast(done); }
+    catch (e) { const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); toast(done); } catch (x) { toast('Copy failed'); } ta.remove(); }
     Sound.click();
   }
+  function copyShare() { if (resultsEntry) return copyText(shareText(resultsEntry), 'Result copied to clipboard'); }
 
   // ---------- stats ----------
   function streaks() {
@@ -664,7 +709,7 @@
     openModal('STATISTICS', statsHtml());
     $('#btn-reset-stats').addEventListener('click', () => {
       confirmBox('Reset all statistics, history and streaks? Settings are kept. This cannot be undone.', () => {
-        const keep = store.settings; store = DEFAULTS(); store.settings = keep; store.seenHelp = true; if (G) store.active = G; save(); openStats(); toast('Statistics reset');
+        const { settings: keep, mp, rooms } = store; store = DEFAULTS(); store.settings = keep; store.seenHelp = true; store.mp = mp; store.rooms = rooms; if (G) store.active = G; save(); openStats(); toast('Statistics reset');
       });
     });
   }
@@ -705,6 +750,7 @@
       <table class="tier-table">${TIERS.slice().reverse().map(t => `<tr><td style="color:${t.color}">${t.name}</td><td>+${t.score}</td><td>${fmt(t.depth)}m</td></tr>`).join('')}</table>
       <p class="fine">Rarity tiers are our curated estimate of how likely a typical person is to think of each answer — not live player data.</p>
       <p class="fine"><b>Daily Dive</b>: the same 7 prompts for everyone, one scored attempt a day. <b>Unlimited</b> and <b>Themed Packs</b>: play as much as you like. <b>Archive</b>: replay past dailies.</p>
+      <p class="fine"><b>Multiplayer</b>: start a match, share the code, and everyone who enters it gets the same 7 prompts. Any number of players, as many rounds as you like. Scores and nicknames travel over a public relay, so don't use your real name.</p>
       <button class="btn btn-wide" data-close>GOT IT</button>`);
   }
 
@@ -759,16 +805,219 @@
     show('packs'); Ocean.setView('menu');
     const box = $('#packs'); box.innerHTML = '';
     PACKS.forEach((p, i) => {
-      const n = QS.filter(q => q.pack === p.key).length;
+      const n = QS.filter(q => inPack(q, p.key)).length;
       const played = store.history.filter(h => h.mode === 'pack' && h.key === p.key);
       const best = played.length ? Math.max(...played.map(h => h.score)) : null;
       const b = document.createElement('button'); b.className = 'pack';
-      b.innerHTML = `<span class="pk-n">0${i + 1}</span><span class="pk-name">${p.name.toUpperCase()}</span><span class="pk-blurb">${p.blurb}</span><span class="pk-meta">${n} PROMPTS${best !== null ? ` · BEST ${best}` : ''}</span>`;
+      b.innerHTML = `<span class="pk-n">${pad(i + 1)}</span><span class="pk-name">${p.name.toUpperCase()}</span><span class="pk-blurb">${p.blurb}</span><span class="pk-meta">${n} PROMPTS${best !== null ? ` · BEST ${best}` : ''}</span>`;
       if (n < PER_GAME) b.disabled = true;
       b.addEventListener('click', () => startGame('pack', p.key));
       box.appendChild(b);
     });
     setTimeout(() => box.querySelector('.pack')?.focus({ preventScroll: true }), 50);
+  }
+
+  // ---------- multiplayer ----------
+  // A match is a 4-digit code. Code + round number pick the prompts, so everyone who enters the code gets the
+  // same dives, on any device, at any time. Net (js/net.js) only carries nicknames and scores for the standings.
+  const MAX_ROUND = 999;
+  function makeCode() { // never one this player has already used
+    let c; do c = String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000); while (store.rooms[c]);
+    return c;
+  }
+  // "4821", "48 21" or "4821-3" (code and round) -> { code, round }; null when it isn't a code
+  function parseInvite(text) {
+    const m = String(text || '').replace(/\s/g, '').match(/^(\d{4})(?:-([1-9]\d{0,2}))?$/);
+    return m ? { code: m[1], round: m[2] ? Number(m[2]) : null } : null;
+  }
+  const inviteUrl = key => `${location.origin}${location.pathname}?match=${key}`;
+  // everyone must hold the same question set to get the same prompts
+  const BANK = strHash(QS.map(q => q.id + q.diff).join()).toString(36);
+  const cleanName = s => String(s || '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, '').replace(/\s+/g, ' ').trim().slice(0, 14);
+
+  let peers = new Map(); // player id -> { name, at, bank, boards }
+  let pickedRound = null, showDaily = false, warnedBank = false;
+  const myBoards = code => (store.rooms[code] || {}).boards || {};
+  const played = (code, n) => !!(myBoards(code)['r' + n] || {}).done;
+  function nextRound(code, from) { let n = from + 1; while (n < MAX_ROUND && played(code, n)) n++; return Math.min(n, MAX_ROUND); }
+  // the round everyone is on: the furthest one another player has started, or the next one you haven't played
+  function currentRound() {
+    const code = store.mp.code; let n = 1;
+    for (const p of peers.values()) for (const k of Object.keys(p.boards)) if (k[0] === 'r') n = Math.max(n, Number(k.slice(1)));
+    for (const k of Object.keys(myBoards(code))) if (k[0] === 'r') n = Math.max(n, Number(k.slice(1)));
+    return played(code, n) ? nextRound(code, n) : n;
+  }
+  const shownRound = () => pickedRound || currentRound();
+  const matchEntry = key => store.history.find(h => h.mode === 'multi' && h.key === key);
+  // which standings a dive belongs to: rN for match rounds, dYYYY-MM-DD for the daily while you're in a match
+  const boardOf = (mode, key) => {
+    if (mode === 'daily') return store.mp.code ? { code: store.mp.code, board: 'd' + key } : null;
+    const m = mode === 'multi' && parseInvite(key); return m ? { code: m.code, board: 'r' + m.round } : null;
+  };
+  const entryBoard = e => boardOf(e.mode, e.key);
+
+  function putBoard(b, results, score, done) {
+    const room = store.rooms[b.code] || (store.rooms[b.code] = { boards: {} });
+    room.at = Date.now(); room.boards[b.board] = { s: score, p: results.map(r => r.score), done };
+  }
+  function syncMatch() { // after every prompt of a live dive
+    const b = G && boardOf(G.mode, G.key); if (!b) return;
+    putBoard(b, G.results, G.score, false); save(); publishMe();
+  }
+  function recordMatch(entry) {
+    const b = entryBoard(entry); if (!b) return;
+    putBoard(b, entry.results, entry.score, true); publishMe();
+  }
+  function publishMe() {
+    const { code, name } = store.mp; if (!code) return;
+    const boards = Object.fromEntries(Object.entries(myBoards(code)).slice(-40)); // keep the message small
+    Net.publish({ name, at: Date.now(), bank: BANK, boards });
+    renderStandings();
+  }
+  // anything from the relay is untrusted: keep only well-formed fields
+  function readPeer(s) {
+    if (!s || typeof s !== 'object' || !s.boards || typeof s.boards !== 'object') return null;
+    const boards = {};
+    for (const [k, b] of Object.entries(s.boards).slice(0, 60)) {
+      if (!/^(r[1-9]\d{0,2}|d\d{4}-\d\d-\d\d)$/.test(k) || !b || !Array.isArray(b.p)) continue;
+      const p = b.p.slice(0, PER_GAME).map(x => (TIERS.some(t => t.score === x) ? x : 0));
+      boards[k] = { s: p.reduce((a, x) => a + x, 0), p, done: b.done === true };
+    }
+    return { name: cleanName(typeof s.name === 'string' ? s.name : '') || 'Diver', at: Number(s.at) || 0, bank: String(s.bank || ''), boards };
+  }
+  function onPeer(pid, raw) {
+    if (raw === null) peers.delete(pid);
+    else {
+      const p = readPeer(raw), old = peers.get(pid);
+      if (!p || (old && old.at >= p.at) || (!old && peers.size >= 60)) return; // both relays deliver everything: newest wins
+      peers.set(pid, p);
+      if (p.bank !== BANK && !warnedBank) { warnedBank = true; toast('Someone here has a different game version. Everyone should refresh.'); }
+      if (!old && Date.now() - p.at < 60000) toast(`${p.name} is in the match`);
+    }
+    if (document.body.dataset.screen === 'multi') renderMatch(); else renderStandings();
+  }
+  const matchTopic = code => 'kr1/' + ['a', 'b'].map(s => strHash(s + '|krillion-match|' + code).toString(16).padStart(8, '0')).join('');
+  const randomId = () => [...crypto.getRandomValues(new Uint8Array(6))].map(b => b.toString(16).padStart(2, '0')).join('');
+  // Is anyone already using this code? Listens without announcing us; gives up (free) when the relays can't be reached.
+  function codeTaken(code) {
+    return new Promise(done => {
+      let timer; const end = taken => { clearTimeout(timer); Net.leave(); done(taken); };
+      timer = setTimeout(() => end(false), 5000);
+      let live = false;
+      Net.join({ base: matchTopic(code), pid: randomId(), onPeer: (id, s) => { if (s) end(true); },
+        onStatus: st => { if (st === 'live' && !live) { live = true; clearTimeout(timer); timer = setTimeout(() => end(false), 1200); } } });
+    });
+  }
+  async function createMatch() { // only 9,000 codes exist, so skip any that strangers are playing
+    const btns = [$('#mp-create'), $('#mp-join-form button')], label = btns[0].textContent;
+    btns.forEach(b => b.disabled = true); btns[0].textContent = 'FINDING A CODE…';
+    let code = makeCode();
+    for (let i = 0; i < 5 && await codeTaken(code); i++) code = makeCode();
+    btns.forEach(b => b.disabled = false); btns[0].textContent = label;
+    if (G || document.body.dataset.screen !== 'multi') return; // they went elsewhere meanwhile
+    enterMatch(code); renderMatch();
+  }
+  function connectMatch() {
+    peers = new Map(); warnedBank = false;
+    const { code, pid } = store.mp;
+    Net.join({ base: matchTopic(code), pid, onPeer, onStatus: renderStatus });
+    publishMe();
+  }
+  function enterMatch(code, round) {
+    pickedRound = round || null; showDaily = false;
+    if (store.mp.code === code && Net.status() !== 'off') return;
+    if (!store.mp.pid) store.mp.pid = randomId();
+    store.mp.code = code;
+    const room = store.rooms[code] || (store.rooms[code] = { boards: {} }); room.at = Date.now();
+    const d = store.daily[todayKey()]; if (d) putBoard({ code, board: 'd' + d.key }, d.results, d.score, true);
+    const old = Object.keys(store.rooms).sort((a, b) => store.rooms[b].at - store.rooms[a].at).slice(20); old.forEach(c => delete store.rooms[c]);
+    save(); connectMatch();
+  }
+  function leaveMatch() {
+    const { code } = store.mp;
+    if (!Object.keys(myBoards(code)).length) Net.publish(null); // never played: vanish from the standings
+    Net.leave(); peers = new Map(); store.mp.code = ''; pickedRound = null; showDaily = false; save(); showMulti();
+  }
+
+  // ---------- standings ----------
+  function standingsHtml(code, board) {
+    const mine = myBoards(code)[board];
+    const rows = [{ me: true, name: store.mp.name || 'You', b: mine }];
+    if (code === store.mp.code) for (const p of peers.values()) rows.push({ name: p.name, b: p.boards[board], stale: p.bank !== BANK });
+    rows.sort((x, y) => !!y.b - !!x.b || (x.b && y.b.s - x.b.s) || x.name.localeCompare(y.name));
+    return rows.map(({ me, name, b, stale }) => {
+      const rank = b ? 1 + rows.filter(o => o.b && o.b.s > b.s).length : '–';
+      const pips = Array.from({ length: PER_GAME }, (_, i) => { const x = b && b.p[i]; return `<i${x ? ` style="background:${tierOf(x).color}"` : x === 0 ? ' class="miss"' : ''}></i>`; }).join('');
+      const note = stale ? 'needs refresh' : !b ? 'not started' : b.done ? 'finished' : `${b.p.length}/${PER_GAME}`;
+      return `<li class="${me ? 'me' : ''}${b ? '' : ' idle'}"><span class="s-rank">${rank}</span><span class="s-name">${esc(name)}${me ? ' <em>YOU</em>' : ''}</span><span class="s-pips" aria-hidden="true">${pips}</span><span class="s-note">${note}</span><b>${b ? b.s : 0}</b></li>`;
+    }).join('');
+  }
+  function renderStandings() {
+    const sc = document.body.dataset.screen;
+    if (sc === 'results' && resultsEntry) { const b = entryBoard(resultsEntry); if (b) $('#res-standings').innerHTML = standingsHtml(b.code, b.board); }
+    const g = sc === 'game' && G && G.phase === 'reveal' && boardOf(G.mode, G.key);
+    $('#rev-race').hidden = !g || !peers.size;
+    if (g) $('#rev-race').innerHTML = standingsHtml(g.code, g.board);
+    if (sc === 'multi' && store.mp.code) $('#mp-standings').innerHTML = standingsHtml(store.mp.code, showDaily ? 'd' + todayKey() : 'r' + shownRound());
+  }
+  function renderStatus() {
+    const st = Net.status(); const el = $('#mp-status'); el.dataset.st = st;
+    el.textContent = st === 'live' ? 'LIVE STANDINGS' : 'CONNECTING… YOU CAN DIVE ANYWAY';
+  }
+
+  // ---------- match screen ----------
+  function showMulti() {
+    if (G) return showGame();
+    show('multi'); Ocean.setView('menu');
+    if (store.mp.code && Net.status() === 'off') connectMatch();
+    renderMatch();
+  }
+  function renderMatch() {
+    const code = store.mp.code; $('#mp-join').hidden = !!code; $('#mp-room').hidden = !code;
+    if (!code) { if (document.activeElement !== $('#mp-name')) $('#mp-name').value = store.mp.name; return; }
+    const n = shownRound(), day = todayKey();
+    $('#mp-code').textContent = code;
+    $('#mp-tab-round').classList.toggle('on', !showDaily); $('#mp-tab-daily').classList.toggle('on', showDaily);
+    $('#mp-tab-daily').textContent = `DAILY DIVE #${dayIndex(day) + 1}`;
+    $('#mp-rounds').hidden = showDaily; $('#mp-round').textContent = `ROUND ${n}`;
+    $('#mp-prev').disabled = n <= 1; $('#mp-next').disabled = n >= MAX_ROUND;
+    const done = showDaily ? !!store.daily[day] : played(code, n);
+    $('#mp-dive-label').textContent = done ? 'VIEW DIVE LOG' : showDaily ? 'DIVE THE DAILY' : `DIVE ROUND ${n}`;
+    renderStatus(); renderStandings();
+  }
+  function joinError(msg) { $('#mp-error').textContent = msg; Sound.wrong(); }
+  function takeName() {
+    const name = cleanName($('#mp-name').value);
+    if (!name) { joinError('Pick a nickname first.'); $('#mp-name').focus(); return false; }
+    store.mp.name = name; save(); $('#mp-error').textContent = ''; return true;
+  }
+  function wireMulti() {
+    $('#mp-create').addEventListener('click', () => { if (!takeName()) return; Sound.click(); createMatch(); });
+    $('#mp-join-form').addEventListener('submit', e => {
+      e.preventDefault(); if ($('#mp-create').disabled || !takeName()) return;
+      const m = parseInvite($('#mp-code-in').value);
+      if (!m) { joinError("Codes are 4 digits, like 4821."); return $('#mp-code-in').focus(); }
+      Sound.click(); $('#mp-code-in').value = ''; enterMatch(m.code, m.round); renderMatch();
+    });
+    $('#mp-copy').addEventListener('click', () => {
+      const key = store.mp.code + (showDaily ? '' : '-' + shownRound());
+      copyText(`Dive with me on Krillion 🦐 Code ${store.mp.code}\n${inviteUrl(key)}`, 'Invite copied to clipboard');
+    });
+    $('#mp-tab-round').addEventListener('click', () => { showDaily = false; Sound.click(); renderMatch(); });
+    $('#mp-tab-daily').addEventListener('click', () => { showDaily = true; Sound.click(); renderMatch(); });
+    $('#mp-prev').addEventListener('click', () => { pickedRound = Math.max(1, shownRound() - 1); renderMatch(); });
+    $('#mp-next').addEventListener('click', () => { pickedRound = Math.min(MAX_ROUND, shownRound() + 1); renderMatch(); });
+    $('#mp-dive').addEventListener('click', () => { const n = shownRound(); Sound.click(); pickedRound = null; if (showDaily) startGame('daily'); else startGame('multi', `${store.mp.code}-${n}`); });
+    $('#mp-leave').addEventListener('click', () => { Sound.click(); leaveMatch(); });
+  }
+  function bootMatch() {
+    const raw = new URLSearchParams(location.search).get('match'); const m = parseInvite(raw);
+    if (raw !== null) history.replaceState(null, '', location.pathname);
+    if (m && G) { $('#mp-code-in').value = raw; toast('Finish this dive, then join from Multiplayer'); }
+    else if (m && store.mp.name) { enterMatch(m.code, m.round); return showMulti(); }
+    else if (m) { if (store.mp.code) store.mp.code = ''; showMulti(); $('#mp-code-in').value = raw; setTimeout(() => $('#mp-name').focus({ preventScroll: true }), 80); return; }
+    else if (raw !== null) toast("That invite link isn't valid");
+    if (store.mp.code) connectMatch();
   }
 
   // ---------- overlays ----------
@@ -791,7 +1040,7 @@
   }
   function openMenu() {
     lastFocus = document.activeElement;
-    $('#menu').hidden = false; $('#menu-quit').hidden = !G; $('#menu-restart').hidden = !G || G.mode === 'daily';
+    $('#menu').hidden = false; $('#menu-quit').hidden = !G; $('#menu-restart').hidden = !G || oneShot();
     $('#menu-foot').textContent = `${fmt(QS.length)} prompts in the deep · Daily #${dayIndex(todayKey()) + 1}`;
     setTimeout(() => $('#menu .menu-item').focus(), 30);
   }
@@ -803,6 +1052,7 @@
     closeMenu();
     if (act === 'home') return leaveThen(showTitle);
     if (act === 'daily') return G && G.mode === 'daily' ? showGame() : leaveThen(() => startGame('daily'));
+    if (act === 'multi') return leaveThen(showMulti);
     if (act === 'unlimited') return leaveThen(() => startGame('unlimited'));
     if (act === 'packs') return leaveThen(showPacks);
     if (act === 'archive') return leaveThen(showArchive);
@@ -827,14 +1077,19 @@
     $('#btn-begin').addEventListener('click', () => { Sound.click(); if (G) showGame(); else startGame('daily'); });
     $$('[data-go]').forEach(b => b.addEventListener('click', () => {
       Sound.click(); const g = b.dataset.go;
-      if (g === 'archive') showArchive(); else if (g === 'packs') showPacks(); else if (g === 'unlimited') startGame('unlimited'); else showTitle();
+      if (g === 'archive') showArchive(); else if (g === 'packs') showPacks(); else if (g === 'multi') showMulti(); else if (g === 'unlimited') startGame('unlimited'); else showTitle();
     }));
     $('#answer-form').addEventListener('submit', e => { e.preventDefault(); submit(); });
     $('#answer').addEventListener('input', e => { if (pendingSuggest && window.Match.norm(e.target.value) !== pendingSuggest.n) clearSuggest(); if (G) { G.input = e.target.value; save(); } if (store.settings.sound) Sound.key(); });
 
     $('#btn-skip').addEventListener('click', skip);
     $('#btn-descend').addEventListener('click', next);
-    $('#btn-again').addEventListener('click', () => { const e = resultsEntry; if (e && e.mode === 'pack') startGame('pack', e.key); else startGame('unlimited'); });
+    $('#btn-again').addEventListener('click', () => { const e = resultsEntry; Sound.click();
+      if (e && e.mode === 'pack') startGame('pack', e.key);
+      else if (e && e.mode === 'multi') { const m = parseInvite(e.key); enterMatch(m.code); startGame('multi', `${m.code}-${nextRound(m.code, m.round)}`); }
+      else startGame('unlimited'); });
+    $('#btn-res-match').addEventListener('click', () => { Sound.click(); showMulti(); });
+    wireMulti();
     $('#btn-res-archive').addEventListener('click', () => { Sound.click(); showArchive(); });
     $('#btn-stats2').addEventListener('click', openStats);
     $('#btn-share').addEventListener('click', copyShare);
@@ -856,7 +1111,7 @@
       if (e.key === 'Escape') {
         if (!$('#modal').hidden) return closeModal();
         if (!$('#menu').hidden) return closeMenu();
-        if (['archive', 'packs'].includes(document.body.dataset.screen)) return showTitle();
+        if (['archive', 'packs', 'multi'].includes(document.body.dataset.screen)) return showTitle();
         return;
       }
       if (!$('#modal').hidden || !$('#menu').hidden) {
@@ -893,19 +1148,20 @@
     if (!QS.length) { document.body.insertAdjacentHTML('beforeend', '<p style="position:fixed;bottom:8px;left:8px;color:#f66">Question database failed to load.</p>'); }
     // resume an in-progress dive (refresh never resets the timer: phase deadlines are absolute timestamps)
     const A = store.active;
-    const fresh = A && (A.mode === 'daily' || (Date.now() - (A.phaseEnd || 0) < 60000 && Date.now() - (A.startedAt || 0) < 3600000) || A.pausedLeft);
+    const fresh = A && (A.mode === 'daily' || A.mode === 'multi' || (Date.now() - (A.phaseEnd || 0) < 60000 && Date.now() - (A.startedAt || 0) < 3600000) || A.pausedLeft);
     if (A && fresh && A.ids && A.ids.every(id => BY_ID.has(id))) {
       if (A.pausedLeft && A.phase === 'answering') { A.phaseEnd = Date.now() + A.pausedLeft; delete A.pausedLeft; }
       G = store.active; Ocean.setView('game', true); showGame();
     } else {
       store.active = null; Ocean.setView('title', true); showTitle();
     }
+    bootMatch();
     buildDepthLabels(); requestAnimationFrame(labelLoop);
     tickTimer = setInterval(tick, 100);
     setInterval(updateCountdown, 1000);
     document.addEventListener('visibilitychange', () => {
-      // Practice dives pause while the tab is hidden; the Daily Dive keeps running so it can't be paused to look things up.
-      if (G && G.mode !== 'daily' && G.phase === 'answering') {
+      // Practice dives pause while the tab is hidden; the Daily Dive and match dives keep running so they can't be paused to look things up.
+      if (G && !oneShot() && G.phase === 'answering') {
         if (document.hidden) { G.pausedLeft = Math.max(0, G.phaseEnd - Date.now()); save(); }
         else if (G.pausedLeft !== undefined) { G.phaseEnd = Date.now() + G.pausedLeft; delete G.pausedLeft; save(); }
       }
@@ -914,6 +1170,6 @@
   }
 
   // test hooks (used by automated checks; harmless in play)
-  window.__krillion = { get G() { return G; }, get store() { return store; }, dailyIds, randomIds, match, QS, BY_ID, submit, next, skip, finish };
+  window.__krillion = { get G() { return G; }, get store() { return store; }, get peers() { return peers; }, dailyIds, randomIds, seriesIds, makeCode, parseInvite, match, QS, BY_ID, submit, next, skip, finish };
   boot();
 })();

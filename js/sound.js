@@ -42,6 +42,7 @@
     setVolume(v) { S.volume = v; if (master) master.gain.value = v * 0.5; },
     key() { tone(1200 + Math.random() * 300, 0.025, { vol: 0.04, type: 'square' }); },
     click() { tone(880, 0.05, { vol: 0.12 }); tone(1320, 0.05, { vol: 0.08, at: 0.04 }); },
+    send() { tone(520, 0.16, { vol: 0.12, type: 'triangle', slide: 420 }); noise(0.3, { vol: 0.06, freq: 900, sweep: 900 }); },
     start() { [392, 523, 659, 784].forEach((f, i) => tone(f, 0.12, { at: i * 0.07, vol: 0.14 })); noise(0.6, { at: 0.25, vol: 0.12, freq: 600, sweep: -450 }); },
     tick(urgent) { tone(urgent ? 990 : 660, 0.04, { vol: urgent ? 0.12 : 0.06, type: 'triangle' }); },
     read() { tone(440, 0.07, { vol: 0.08, type: 'triangle' }); },

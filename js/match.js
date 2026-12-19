@@ -8,7 +8,8 @@
     { score: 30, key: 'schooler', name: 'Schooler', depth: 300, color: '#76dbfc', blurb: 'Solid. Swims with the school.' },
     { score: 10, key: 'plankton', name: 'Plankton', depth: 100, color: '#9aaac6', blurb: 'The answer everyone blurts out.' },
   ];
-  const tierOf = s => TIERS.find(t => t.score === s) || TIERS[TIERS.length - 1];
+  // points drift a little as people play (js/learn.js), so a tier covers everything nearest its own score
+  const tierOf = s => TIERS[s >= 93 ? 0 : s >= 73 ? 1 : s >= 45 ? 2 : s >= 20 ? 3 : 4];
 
   const WORD_SUBS = { st: 'saint', ste: 'sainte', mt: 'mount', ft: 'fort', dr: 'doctor', no: 'number', '&': 'and', vs: 'versus' };
   function norm(s) {
@@ -75,7 +76,36 @@
     return q._parsed;
   }
 
-  // Returns {answer} on success, or null.
+  // Every correctly spelled word in the bank. Phrases and suggestions are checked against it, so a typo never counts.
+  // It counts how many prompts use each word: a rare one ("Konya") may well be a typo of something else ("Kenya").
+  let VOCAB = null; const COMMON = 8;
+  const plainWords = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
+  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); } }
+  const wordsOf = q => { if (!q._words) { q._words = new Set(); for (const s of q.a) for (const x of plainWords(s)) q._words.add(x); } return q._words; };
+  // spelled right: used in this prompt's own answers, or in at least a few prompts (one lone use could be anything, like "asdf")
+  const isWord = (w, q) => !VOCAB || w.length < 2 || /^\d+$/.test(w) || [w, singular(w), w + 's'].some(x => wordsOf(q).has(x) || VOCAB.get(x) >= (w.length < 4 ? COMMON : 3));
+  const isCommon = w => w.length < 3 || /\d/.test(w) || (VOCAB && [w, singular(w), w + 's'].some(x => VOCAB.get(x) >= COMMON));
+  // the closest real word to a typo as [word, edits], null when nothing is close. Words from this prompt's answers come
+  // first, then words from the whole bank; of equally close words the one sharing
+  // the most letters wins, then the most used ("jucoe" -> juice, not joe).
+  function nearestWord(q, w) {
+    if (!VOCAB || w.length < 4) return null;
+    const own = wordsOf(q), L = w.length;
+    const look = (set, max, least) => {
+      let best = null, bd = max + 1, bn = 0;
+      for (const v of set.keys()) {
+        if (v.length < 3 || v[0] !== w[0] || Math.abs(v.length - L) > max) continue;
+        const n = VOCAB.get(v) || 0; if (n < least) continue;
+        const d = lev(w, v, max); if (d > max || d > bd) continue;
+        let pool = w, same = 0; for (const c of v) if (pool.includes(c)) { pool = pool.replace(c, ''); same++; }
+        const rank = same * 1e6 + n; if (d < bd || rank > bn) { bd = d; best = v; bn = rank; }
+      }
+      return best && [best, bd];
+    };
+    return look(own, L >= 8 ? 2 : 1, 0) || look(VOCAB, 1, L >= 6 ? 3 : COMMON) || (L >= 5 && (look(own, 2, 0) || look(VOCAB, 2, COMMON * 2))) || null;
+  }
+
+  // Forgiving match that allows small typos (used by the test tools, never to score an answer).
   function match(q, input) {
     const n = norm(input); if (!n) return null;
     const { index, keys } = parseAnswers(q);
@@ -103,36 +133,45 @@
     return null;
   }
 
-  // Looser "did you mean" lookup for near-misses: typos, missing words, partial names.
-  // Returns {answer, label} or null when nothing is clearly closest.
+  // What a near-miss was meant to be: { answer, label, typo }, or null when nothing is close.
+  // One rule: a misspelling is corrected to the nearest real answer (typo: true). Words that are already spelled
+  // right are never changed into other words, only completed ("corvette" -> Chevrolet Corvette).
   function suggest(q, input) {
     const n = norm(input); if (!n || n.length < 3) return null;
-    const { keys } = parseAnswers(q);
-    const flat = n.replace(/ /g, '');
-    const maxD = flat.length >= 12 ? 3 : flat.length >= 6 ? 2 : flat.length >= 4 ? 1 : 0;
-    const scored = new Map(); // answer -> [cost, key]
-    const consider = (ans, cost, label) => { const cur = scored.get(ans); if (!cur || cost < cur[0]) scored.set(ans, [cost, label]); };
-    for (const [k, ans] of keys) {
-      const kf = k.replace(/ /g, '');
-      // typo distance on the whole name
-      if (maxD && Math.abs(kf.length - flat.length) <= maxD) {
-        const d = lev(flat, kf, maxD); if (d <= maxD) consider(ans, d + (kf[0] === flat[0] ? 0 : 0.6), k);
-      }
-      // the start of a longer name ("tyrann" -> Tyrannosaurus)
-      if (flat.length >= 4 && kf.length > flat.length && kf.startsWith(flat)) consider(ans, 1.2 + (kf.length - flat.length) / 20, k);
-      // one distinctive word of a multi-word name ("corvette" -> Chevrolet Corvette), allowing a typo
-      if (k.includes(' ') && n.length >= 4) {
-        for (const w of k.split(' ')) {
-          if (w.length < 4) continue;
-          const d = w === n ? 0 : (n.length >= 5 ? lev(n, w, 1) : 9);
-          if (d <= 1) consider(ans, 1.4 + d, k);
-        }
+    const { keys, label } = parseAnswers(q), flat = n.replace(/ /g, '');
+    const words = n.split(' '), bad = words.filter(w => !isWord(w, q)), real = VOCAB ? words.every(isCommon) : false;
+    const maxD = real ? (flat.length >= 6 ? 1 : 0) : flat.length >= 12 ? 3 : flat.length >= 6 ? 2 : flat.length >= 3 ? 1 : 0;
+    let best = null, tie = false; // [cost, answer, label]
+    const offer = (cost, ans, text) => {
+      if (!best || cost < best[0] - 0.01) { best = [cost, ans, text]; tie = false; }
+      else if (cost < best[0] + 0.01 && ans !== best[1]) { tie = true; if (ans.score < best[1].score) best = [cost, ans, text]; } // two are equally close: the one more people say
+    };
+    if (maxD) for (const [k, ans] of keys) {
+      const kf = k.replace(/ /g, ''); if (Math.abs(kf.length - flat.length) > maxD || (flat.length < 4 && kf[0] !== flat[0])) continue;
+      const d = lev(flat, kf, maxD); if (d > maxD) continue;
+      offer(d + (kf[0] === flat[0] ? 0 : 0.6) + (kf.length < flat.length ? 0.1 : 0), ans, label.get(k) || ans.name);
+    }
+    if (bad.length && words.length > 1) { // a phrase: fix the misspelled words, then see if it is an answer
+      const fixes = new Map(bad.map(w => [w, nearestWord(q, w)]));
+      if ([...fixes.values()].every(Boolean)) {
+        const fixed = String(input).trim().replace(/[A-Za-z\u00c0-\u024f]+/g, w => { const f = fixes.get(norm(w)); return !f ? w : /^[A-Z]/.test(w) ? f[0][0].toUpperCase() + f[0].slice(1) : f[0]; });
+        const cost = [...fixes.values()].reduce((x, f) => x + f[1], 0), m = matchExact(q, fixed), c = !m && matchContained(q, fixed);
+        if (m) offer(cost, m.answer, m.label || m.answer.name); else if (c) offer(cost + 1.1, c.answer, fixed);
       }
     }
-    if (!scored.size) return null;
-    const ranked = [...scored.entries()].sort((a, b) => a[1][0] - b[1][0]);
-    if (ranked.length > 1 && ranked[1][1][0] - ranked[0][1][0] < 0.35) return null; // ambiguous
-    return { answer: ranked[0][0], label: parseAnswers(q).label.get(ranked[0][1][1]) || ranked[0][0].name };
+    if (best && !(real && tie)) return { answer: best[1], label: best[2], typo: !real };
+    // part of a longer name: its start ("tyrann" -> Tyrannosaurus) or one of its words ("corvette" -> Chevrolet Corvette)
+    const part = new Map(); const consider = (ans, cost, k) => { const cur = part.get(ans); if (!cur || cost < cur[0]) part.set(ans, [cost, k]); };
+    if (flat.length >= 4) for (const [k, ans] of keys) {
+      const kf = k.replace(/ /g, ''); if (kf.length > flat.length && kf.startsWith(flat)) consider(ans, 1.2 + (kf.length - flat.length) / 20, k);
+      if (k.includes(' ')) for (const w of k.split(' ')) {
+        if (w.length < 4) continue;
+        const d = w === n ? 0 : (!real && n.length >= 5 ? lev(n, w, 1) : 9); if (d <= 1) consider(ans, 1.4 + d, k);
+      }
+    }
+    const ranked = [...part.entries()].sort((x, y) => x[1][0] - y[1][0]);
+    if (!ranked.length || (ranked.length > 1 && ranked[1][1][0] - ranked[0][1][0] < 0.35)) return null; // ambiguous
+    return { answer: ranked[0][0], label: label.get(ranked[0][1][1]) || ranked[0][0].name, typo: false };
   }
 
   // An answer phrase that CONTAINS one valid answer counts as that answer ("lemon gatorade" -> Lemon).
@@ -144,6 +183,7 @@
     if (q.pack === 'geography') return null;
     const n0 = norm(input); if (!n0 || !n0.includes(' ')) return null;
     const words = n0.split(' ');
+    if (!words.every(w => isWord(w, q))) return null; // misspelled or made-up words: see suggest()
     const forms = [n0, words.map(singular).join(' ')];
     const { keys } = parseAnswers(q);
     const hits = new Map();
@@ -167,14 +207,9 @@
     return { answer: ranked[0][0], contained: true };
   }
 
-  // A more specific phrase than any listed answer ("bike shock pump" ⊃ "bike") is, by definition, something
-  // few people say: score it at least Rare, one tier above the answer it contains, never One in a Krillion.
-  const LADDER = [10, 30, 60, 85];
-  function containedScore(score) {
-    const i = LADDER.indexOf(score); const bumped = i < 0 ? 85 : LADDER[Math.min(LADDER.length - 1, i + 1)];
-    return Math.min(85, Math.max(60, bumped));
-  }
+  // Extra words around an answer ("guava juice" for a fruit) never make it worth more than the answer itself.
+  const containedScore = score => score;
 
-  const api = { TIERS, tierOf, norm, match, matchExact, matchContained, containedScore, suggest, parseAnswers, variants };
+  const api = { TIERS, tierOf, norm, match, matchExact, matchContained, containedScore, suggest, addVocab, parseAnswers, variants };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Match = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -19,7 +19,12 @@ for (const q of QS) {
 }
 // spot checks of normalisation
 const probe = (qText, input, want) => { const q = QS.find(x => x.q === qText); if (!q) return; checks++; const r = M.match(q, input); const got = r ? r.answer.name : null; if (got !== want) fail(`probe "${input}" on "${qText}" -> ${got} (want ${want})`); };
-probe('Name a chemical element.', 'tungstun', 'Tungsten');
+// typos must never be accepted, only suggested
+M.addVocab(QS);
+const typo = (qText, input, want) => { const q = QS.find(x => x.q === qText); if (!q) return; checks++; if (M.matchExact(q, input) || M.matchContained(q, input)) fail(`typo "${input}" was accepted on "${qText}"`); const s = M.suggest(q, input); if ((s && M.norm(s.label)) !== M.norm(want)) fail(`typo "${input}" suggested ${s && s.label} (want ${want})`); };
+typo('Name a chemical element.', 'tungstun', 'Tungsten');
+typo('Name a pizza topping.', 'peperoni', 'Pepperoni');
+typo('Name a pizza topping.', 'extra mozarella', 'extra mozzarella');
 probe('Name a chemical element.', 'HAFNIUM', 'Hafnium');
 probe('Name a chemical element.', 'kryptonite', null);
 console.log(`match checks: ${checks}, failures: ${fails}`);

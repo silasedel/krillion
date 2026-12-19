@@ -261,10 +261,10 @@
     if (O.view === 'results') return -(H * (window.innerWidth < 700 ? 0.5 : 0.61)) / ppm; // the title scene, at dusk
     if (O.view === 'menu') return -(H * 0.3) / ppm;
     if (O.view === 'intro') return -(H * 0.42) / ppm;
-    return O.shrimpM - SURF * H / ppm;
+    return O.shrimpM - (O.bias || 0) - SURF * H / ppm;
   }
-  // In a dive the current depth is always this far down the screen; the answer and the shrimp hang at fixed
-  // spots below it while the water scrolls past.
+  // In a dive the current depth sits this far down the screen. While an answer sinks it slides O.bias metres
+  // further down, so the answer lands exactly on the line of its own score.
   const SURF = 0.228;
 
   // ---------- drawing ----------
@@ -637,7 +637,8 @@
     if (O.tweenDur > 0) {
       const p = clamp((now - O.tweenT0) / O.tweenDur, 0, 1);
       const e = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
-      O.shrimpM = lerp(O.shrimpFrom, O.shrimpTo, e); O.sinking = p < 1;
+      const tug = O.biasTo ? e + 0.05 * Math.sin(e * 15.7) * e * (1 - e) * 4 * (1 - e) : e; // a sink goes down in pulls
+      O.shrimpM = lerp(O.shrimpFrom, O.shrimpTo, p < 1 ? tug : 1); O.bias = lerp(O.biasFrom, O.biasTo, e); O.sinking = p < 1;
       if (O.onDepth) O.onDepth(O.shrimpM, p >= 1);
       if (p >= 1) { O.tweenDur = 0; O.sinking = false; }
     }
@@ -684,12 +685,14 @@
     hideShrimp(h) { if (h && !O.hidden) O.bubbles.forEach(b => { b.life = Math.min(b.life, b.age + 0.45); }); O.hidden = h; },
     setReduced(r) { O.reduced = !!r; },
     setDepth(m, opts = {}) {
-      if (opts.instant || O.reduced) { O.shrimpM = m; O.tweenDur = 0; O.sinking = false; if (O.onDepth) O.onDepth(m, true); return 0; }
-      O.shrimpFrom = O.shrimpM; O.shrimpTo = m; O.tweenT0 = performance.now();
+      const bias = opts.bias || 0;
+      if (opts.instant || O.reduced) { O.bias = O.biasTo = bias; O.shrimpM = m; O.tweenDur = 0; O.sinking = false; if (O.onDepth) O.onDepth(m, true); return 0; }
+      O.biasFrom = O.bias || 0; O.biasTo = bias; O.shrimpFrom = O.shrimpM; O.shrimpTo = m; O.tweenT0 = performance.now();
       O.tweenDur = opts.duration || clamp(900 + Math.abs(m - O.shrimpM) * 1.6, 900, 2800);
       return O.tweenDur;
     },
     get depth() { return O.shrimpM; },
+    get speed() { return (O.camV || 0) * O.ppm * O.scale; }, // how fast the water scrolls up, CSS px per second
     // the answer hits the water at x, y (CSS px)
     splash(x, y, w = 200) { O.splash = { x, y: y - 39, age: 0, life: 1.5 }; if (!O.reduced) ring(x - 10, y - 30, 9, 60, 40); },
     ring(x, y, n, sx, sy) { if (!O.reduced) ring(x, y, n, sx, sy); },

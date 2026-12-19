@@ -1,7 +1,7 @@
 // Krillion — tiny synthesized retro sound effects (WebAudio, no files).
 (function () {
   'use strict';
-  let ac = null, master = null, amb = null;
+  let ac = null, master = null, amb = null, last = 0;
   const S = { enabled: true, volume: 0.5, ambience: true };
 
   function ctx() {
@@ -14,7 +14,7 @@
   }
   function tone(freq, dur, { type = 'square', vol = 0.25, at = 0, slide = 0, attack = 0.005 } = {}) {
     const a = ctx(); if (!a || !S.enabled) return;
-    const t = a.currentTime + at;
+    last = performance.now(); const t = a.currentTime + at;
     const o = a.createOscillator(), g = a.createGain();
     o.type = type; o.frequency.setValueAtTime(freq, t);
     if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, freq + slide), t + dur);
@@ -41,6 +41,15 @@
     setEnabled(v) { S.enabled = !!v; if (!v) this.stopAmbience(); else if (S.ambience) this.startAmbience(); },
     setVolume(v) { S.volume = v; if (master) master.gain.value = v * 0.5; },
     key() { tone(1200 + Math.random() * 300, 0.025, { vol: 0.04, type: 'square' }); },
+    quiet(ms) { return performance.now() - last > ms; }, // nothing has played for this long
+    hover() { if (!ac || ac.state !== 'running') return; const was = last; tone(1500, 0.02, { vol: 0.018, type: 'sine' }); last = was; },
+    close() { tone(1100, 0.05, { vol: 0.09 }); tone(740, 0.06, { vol: 0.08, at: 0.04 }); },
+    hint() { tone(660, 0.08, { vol: 0.1, type: 'triangle' }); tone(990, 0.12, { vol: 0.1, at: 0.08, type: 'triangle' }); },
+    join() { tone(523, 0.08, { vol: 0.1, type: 'triangle' }); tone(784, 0.14, { vol: 0.1, at: 0.08, type: 'triangle' }); },
+    count() { tone(1046, 0.03, { vol: 0.045, type: 'square' }); },
+    pass(i) { tone(620 - 85 * i, 0.09, { vol: 0.1, type: 'sine', slide: -120 }); noise(0.12, { vol: 0.04, freq: 1400 - 200 * i, sweep: -500 }); }, // the answer goes by a line
+    land(score) { tone(score >= 85 ? 70 : 110, 0.3, { vol: 0.2, type: 'sine', slide: -35 }); noise(0.22, { vol: 0.07, freq: 320, sweep: -200 }); },
+    float() { tone(240, 0.7, { vol: 0.08, type: 'sine', slide: 380 }); for (let i = 0; i < 4; i++) tone(600 + i * 130, 0.05, { at: 0.12 + i * 0.13, vol: 0.05, type: 'sine', slide: 250 }); }, // no answer: it drifts back up
     click() { tone(880, 0.05, { vol: 0.12 }); tone(1320, 0.05, { vol: 0.08, at: 0.04 }); },
     send() { tone(520, 0.16, { vol: 0.12, type: 'triangle', slide: 420 }); noise(0.3, { vol: 0.06, freq: 900, sweep: 900 }); },
     start() { [392, 523, 659, 784].forEach((f, i) => tone(f, 0.12, { at: i * 0.07, vol: 0.14 })); noise(0.6, { at: 0.25, vol: 0.12, freq: 600, sweep: -450 }); },

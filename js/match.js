@@ -78,9 +78,9 @@
 
   // Every correctly spelled word in the bank. Phrases and suggestions are checked against it, so a typo never counts.
   // It counts how many prompts use each word: a rare one ("Konya") may well be a typo of something else ("Kenya").
-  let VOCAB = null; const COMMON = 8, MC = new Set(); // MC: words used in Minecraft answers
+  let VOCAB = null; const COMMON = 8, MC = new Set(), BANK = []; // MC: words used in Minecraft answers
   const plainWords = s => String(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/);
-  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); if (/minecraft/i.test(q.q)) for (const w of plainWords(q.a.join(' '))) MC.add(w); } }
+  function addVocab(qs) { VOCAB = VOCAB || new Map(Object.values(WORD_SUBS).map(w => [w, COMMON])); const add = w => VOCAB.set(w, (VOCAB.get(w) || 0) + 1); BANK.push(...qs); for (const q of qs) { plainWords(q.q).forEach(add); new Set(plainWords(q.a.join(' '))).forEach(add); if (/minecraft/i.test(q.q)) for (const w of plainWords(q.a.join(' '))) MC.add(w); } }
   const wordsOf = q => { if (!q._words) { q._words = new Set(); for (const s of q.a) for (const x of plainWords(s)) q._words.add(x); } return q._words; };
   // spelled right: used in this prompt's own answers, or in at least a few prompts (one lone use could be anything, like "asdf")
   const isWord = (w, q) => !VOCAB || w.length < 2 || /^\d+$/.test(w) || [w, singular(w), w + 's'].some(x => wordsOf(q).has(x) || VOCAB.get(x) >= (w.length < 4 ? COMMON : 3));
@@ -156,11 +156,11 @@
       if ([...fixes.values()].every(Boolean)) {
         const fixed = String(input).trim().replace(/[A-Za-z\u00c0-\u024f]+/g, w => { const f = fixes.get(norm(w)); return !f ? w : /^[A-Z]/.test(w) ? f[0][0].toUpperCase() + f[0].slice(1) : f[0]; });
         const cost = [...fixes.values()].reduce((x, f) => x + f[1], 0), m = matchExact(q, fixed), c = !m && matchContained(q, fixed);
-        if (m) offer(cost, m.answer, m.label || m.answer.name); else if (c) offer(cost + 1.1, c.answer, fixed);
+        if (m) offer(cost, m.answer, m.label || m.answer.name); else if (c) offer(cost + 1.1, c.answer, fixed); else { const b = contained(q, fixed)[0]; if (b && b.named) offer(cost + 1.2, b.ans, label.get(b.k) || b.ans.name); }
       }
     }
     if (best && !(real && tie)) return { answer: best[1], label: best[2], typo: !real };
-    const inside = !bad.length && contained(q, input)[0]; if (inside) return { answer: inside.ans, label: label.get(inside.k) || inside.ans.name, typo: false };
+    const inside = !bad.length && contained(q, input)[0]; if (inside) return { answer: inside.ans, label: label.get(inside.k) || inside.ans.name, typo: false, base: inside.named };
     // part of a longer name: its start ("tyrann" -> Tyrannosaurus) or one of its words ("corvette" -> Chevrolet Corvette)
     const part = new Map(); const consider = (ans, cost, k) => { const cur = part.get(ans); if (!cur || cost < cur[0]) part.set(ans, [cost, k]); };
     if (flat.length >= 4) for (const [k, ans] of keys) {
@@ -175,9 +175,9 @@
     return { answer: ranked[0][0], label: label.get(ranked[0][1][1]) || ranked[0][0].name, typo: false };
   }
 
-  // A longer phrase counts as an answer when that answer is the thing it names, with extra detail around it:
-  // "green apple" is an apple, "hoe with silk touch" is a hoe. "apple pie" is not an apple, and "silk touch diamond
-  // hoe" is not a diamond: those only get a "did you mean" (see suggest).
+  // A longer phrase counts when it is a real thing of its own and names one of the answers: "iceberg lettuce" is a
+  // lettuce, "silk touch diamond hoe" is a hoe. Made-up ones ("big lettuce", "really good mango") do not count: they are
+  // corrected to the plain answer, as is a phrase that only mentions one ("apple pie" is not an apple) (see suggest).
   const LINK = /^(with|without|of|in|on|for|from|at|to|and|or|near|by|that|who|which|inside|under|over)$/;
   const MATERIAL = /\b(wood|stone|iron|gold|diamond|netherite|copper|leather|chainmail)\b/g; // a diamond hoe is not an iron hoe
   const otherMaterial = (words, k, name) => { const has = t => norm(t).replace(/\b(gold|wood)en\b/g, '$1').match(MATERIAL) || [], said = has(words.join(' ')), is = has(name); return said.length && is.length && !has(k).length && !is.some(m => said.includes(m)); };
@@ -193,15 +193,42 @@
     }
     return out.sort((x, y) => y.named - x.named || y.k.length - x.k.length);
   }
-  function matchContained(q, input) {
-    const c = contained(q, input)[0]; if (!c || !c.named || c.rest.length > 4) return null;
-    // real detail: words this prompt's answers use, that are not answers themselves; in Minecraft any game word ("silk touch diamond")
-    const detail = c.rest.filter(w => w.length > 2 && !LINK.test(w) && (/minecraft/i.test(q.q) ? MC.has(w) && !/^(minecraft|the|your|and)$/.test(w) : wordsOf(q).has(w) && !q._parsed.index.has(w))).length;
-    return { answer: c.ans, contained: true, detail };
+  // words that never make a new thing on their own, however often they are typed in front of one
+  const EMPTY = /^(fucking|fuckin|freaking|damn|goddamn|big|huge|large|small|tiny|really|very|super|extremely|so|too|nice|good|great|best|better|bad|worst|cool|awesome|amazing|favorite|random|some|any|every|my|your|our|his|her|their|this|that|these|those|the|a|an|actual|real|normal|regular|other|another|one|lot|lots|many|more|most|just|like)$/;
+  // things whose last word is not what they are
+  const MISLEADING = /^((hot|corn|chili|prairie|water|under) dog|(sea|saw|clothes|charley|rocking|hobby|trojan) horse|sugar (daddy|mommy|baby)|(fire|dragon|butter|house) fly|(pine|adam s) ?apple|jelly fish|star fish|cat fish|pea nut)$/;
+  // Minecraft gear is built up from parts, so any mix of these is real
+  const GEAR = /^(silk|touch|efficiency|fortune|unbreaking|mending|sharpness|smite|looting|bane|arthropods?|knockback|fire|aspect|sweeping|edge|power|punch|flame|infinity|blast|projectile|protection|feather|falling|respiration|aqua|affinity|thorns?|depth|strider|frost|walker|soul|speed|swift|sneak|curse|vanishing|binding|luck|lure|riptide|loyalty|channeling|impaling|multishot|piercing|quick|charge|density|breach|wind|burst|lunge|enchant(ed|ment)?|max(ed)?|full|god|trimmed|dyed|wood|stone|iron|gold|diamond|netherite|copper|leather|chainmail|turtle|oak|birch|spruce|jungle|acacia|mangrove|cherry|bamboo|crimson|warped|white|orange|magenta|yellow|lime|pink|gray|cyan|purple|blue|brown|green|red|black|baby|i|ii|iii|iv|v|one|two|three|four|five|[1-5])$/;
+  // which words of the phrase belong to a real multi-word term: one that is an answer, or the end of one, anywhere in the bank
+  function termWords(words) {
+    const hit = new Set(), W = words.map(singular), pairs = words.slice(1).map((w, i) => `${words[i].slice(0, 12)}\\w*\\W+${w.slice(0, 12)}`);
+    const near = new RegExp(`(^|\\W)(${pairs.join('|')})`, 'i'), done = new Set();
+    for (const q of BANK) for (const raw of q.a) {
+      if (!near.test(raw)) continue;
+      for (const part of raw.split('|')) {
+        const t = norm(part).split(' ').map(singular); if (t.length < 2 || done.has(t.join(' '))) continue; done.add(t.join(' '));
+        for (let i = 0; i < W.length - 1; i++) for (let j = i + 2; j <= W.length; j++) {
+          const n = j - i; if (n > t.length) break;
+          if (W.slice(i, j).every((w, k) => w === t[t.length - n + k])) for (let k = i; k < j; k++) hit.add(k);
+        }
+      }
+    }
+    return hit;
   }
-  // The goal is to be niche. Two or more words of real detail make a specific answer much rarer than the plain one:
-  // a hoe is a Schooler, a silk touch diamond hoe is a Deep Cut. The most obvious answers climb to Rare. Filler adds nothing.
-  const containedScore = (score, detail = 0) => detail < 2 || score >= 85 ? score : score >= 30 ? 85 : 60;
+  function matchContained(q, input) {
+    const c = contained(q, input)[0]; if (!c || !c.named || c.rest.length > 5) return null;
+    if (c.rest.some(w => EMPTY.test(w))) return null;
+    const words = norm(input).split(' '), mc = /minecraft/i.test(q.q), key = c.k.split(' '); if (MISLEADING.test(words.join(' '))) return null;
+    const at = words.findIndex((w, i) => key.every((k, j) => words[i + j] === k || singular(words[i + j] || '') === k)), hit = termWords(words);
+    if (!words.every((w, i) => hit.has(i) || (i >= at && i < at + key.length) || (mc && (GEAR.test(w) || LINK.test(w))))) return null;
+    if (!mc && hit.size < 2) return null;
+    return { answer: c.ans, contained: true, detail: words[at - 1] === 'of' ? 0 : c.rest.filter(w => !LINK.test(w)).length, mc }; // "glass of milk" is just milk
+  }
+  // The goal is to be niche. A real, more specific thing is one tier rarer than the plain answer, and two or more words
+  // of detail make it much rarer: a hoe is a Schooler, a silk touch diamond hoe is a Deep Cut. In Minecraft the material
+  // alone adds nothing: people say "diamond sword" as readily as "sword".
+  const LADDER = [10, 30, 60, 85];
+  const containedScore = (score, detail = 0, mc) => score >= 85 || !detail || (mc && detail < 2) ? score : detail < 2 ? LADDER[LADDER.indexOf(score) + 1] || score : score >= 30 ? 85 : 60;
 
   const api = { TIERS, tierOf, norm, match, matchExact, matchContained, containedScore, suggest, addVocab, parseAnswers, variants };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Match = api;

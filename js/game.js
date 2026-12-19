@@ -303,7 +303,7 @@
   function submit() {
     if (!G || G.phase !== 'answering') return;
     const inp = $('#answer'); const val = inp.value.trim();
-    if (!val) { shake(); return; }
+    if (!val) { shake(); Sound.dup(); return; }
     const n = window.Match.norm(val);
     needVocab();
     // Enter on the corrected spelling: it is now spelled right, so it goes through the normal check
@@ -311,7 +311,7 @@
     const m = window.Match.matchExact(curQ(), val);
     if (m) return accept(m.answer, typed, m.label && m.label !== m.answer.name ? m.label : undefined); // show the name they used
     const mc = window.Match.matchContained(curQ(), val);
-    if (mc) return accept(mc.answer, typed, titleCase(val), mc.detail);
+    if (mc) return accept(mc.answer, typed, titleCase(val), mc);
     const sg = window.Match.suggest(curQ(), val);
     if (sg) {
       // fill the correction into the box; submitting again confirms it, editing cancels it
@@ -321,7 +321,7 @@
       $('#sg-fix').textContent = `“${fix}”`;
       $('#suggest-box').hidden = false; $('#feedback').textContent = '';
       inp.value = fix; G.input = inp.value; save();
-      inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); Sound.dup();
+      inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); Sound.hint();
       return;
     }
     if (G.tries.some(t => window.Match.norm(t) === n)) { feedback(`Already tried "${val}".`, 'warn'); Sound.dup(); }
@@ -337,21 +337,21 @@
   let pendingSuggest = null;
   function clearSuggest() { pendingSuggest = null; $('#suggest-box').hidden = true; }
   const titleCase = s => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
-  function accept(ans, input, display, detail) {
+  function accept(ans, input, display, mc) {
     clearSuggest();
-    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: detail > 1 ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, detail)) : pointsOf(ans) });
+    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: mc ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, mc.detail, mc.mc)) : pointsOf(ans) });
     const t = tierOf(ans.score);
     // display: what the player typed when it was a longer phrase containing a valid answer
     G.results[G.idx] = { id: G.ids[G.idx], answer: display || ans.name, matched: ans.name, input, score: ans.score, tries: G.tries.slice() };
     G.sinkFrom = G.depth; G.score += ans.score; G.depth += t.depth;
     store.tiers[t.score] = (store.tiers[t.score] || 0) + 1;
-    if (G.mode === 'multi') Sound.send(); else Sound.correct(ans.score);
+    if (G.mode === 'multi') Sound.send(); else Sound.correct(tierOf(ans.score).score);
     syncMatch();
     if (G.mode === 'multi') lockIn(); else sink();
   }
 
   function miss(reason) {
-    G.results[G.idx] = { id: G.ids[G.idx], answer: null, input: G.tries[G.tries.length - 1] || '', score: 0, tries: G.tries.slice(), reason };
+    G.results[G.idx] = { id: G.ids[G.idx], answer: null, input: $('#answer').value.trim() || G.tries[G.tries.length - 1] || '', score: 0, tries: G.tries.slice(), reason };
     syncMatch();
     if (G.mode === 'multi') Sound.send(); else Sound.miss();
     if (G.mode === 'multi') return lockIn();
@@ -365,8 +365,8 @@
     if (val) { // out of time: a misspelling is corrected for them, the same way as when they submit it
       needVocab(); clearSuggest();
       const m = window.Match.matchExact(curQ(), val); if (m) return accept(m.answer, val, m.label && m.label !== m.answer.name ? m.label : undefined);
-      const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), mc.detail);
-      const sg = window.Match.suggest(curQ(), val), fix = sg && sg.typo && sg.label;
+      const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), mc);
+      const sg = window.Match.suggest(curQ(), val), fix = sg && (sg.typo || sg.base) && sg.label;
       if (fix) { const x = window.Match.matchExact(curQ(), fix); if (x) return accept(x.answer, val, x.label && x.label !== x.answer.name ? x.label : undefined); }
       if (!G.tries.includes(val)) G.tries.push(val);
     }
@@ -386,7 +386,7 @@
     if (G.mode === 'archive') { const a = store.archive[G.key] || { best: 0, plays: 0 }; a.plays++; a.best = Math.max(a.best, entry.score); store.archive[G.key] = a; entry.dayNo = dayIndex(G.key) + 1; }
     store.history.push(entry); if (store.history.length > 400) store.history.splice(0, store.history.length - 400);
     G.ids.forEach(markSeen); syncVotes();
-    if (G.mode === 'multi') lastDive = { r: parseInvite(G.key).round, q: PER_GAME, ph: 'done', p: entry.results.map(r => r.score), a: entry.results.map(r => r.answer || '') };
+    if (G.mode === 'multi') lastDive = { r: parseInvite(G.key).round, q: PER_GAME, ph: 'done', p: entry.results.map(r => r.score), a: entry.results.map(r => r.answer || r.input || '') };
     store.active = null; G = null; hideRace(); recordMatch(entry); save();
     if (silent) return;
     Sound.finish();
@@ -507,7 +507,7 @@
     } else {
       rev.style.setProperty('--tc', '#8aa0b8');
       $('#tier-name').textContent = r.reason === 'skip' ? 'SKIPPED' : r.reason === 'surfaced' ? 'SURFACED' : "TIME'S UP";
-      $('#reveal-answer').textContent = r.input ? `“${r.input}”` : '—';
+      $('#reveal-answer').textContent = r.input ? `“${r.input}”` : '';
       $('#reveal-pts').innerHTML = `<span class="pts">+0 PTS</span> <span class="dot">·</span> no descent`;
       $('#reveal-blurb').textContent = r.reason === 'skip' ? 'Skipped. Every answer is in the dive log at the end.' : 'No catch this time.';
     }
@@ -575,6 +575,7 @@
     $('#sink').hidden = true; document.body.classList.remove('sinking', 'sink-dark'); Ocean.setDark(false);
     Ocean.pin(null, null);
     if (!G || G.phase !== 'sinking') return;
+    Sound.land(tierOf(G.results[G.idx].score).score);
     setPhase('reveal'); renderReveal(true);
   }
 
@@ -606,7 +607,7 @@
           const y = Ocean.depthToScreenY(from + Number(el.dataset.d));
           el.style.display = y < -20 || y > H + 20 ? 'none' : ''; el.style.transform = `translateY(${y.toFixed(1)}px)`;
           // a line flashes white as the answer goes by, then settles into its colour
-          if (!el.classList.contains('passed') && y < card.y + 5 && performance.now() - sinkT0 > 250) { el.classList.add('passed'); if (y > -20) Ocean.sparks(card.x, y, el.style.getPropertyValue('--tc')); }
+          if (!el.classList.contains('passed') && y < card.y + 5 && performance.now() - sinkT0 > 250) { el.classList.add('passed'); Sound.pass([100, 200, 300, 500, 1000].filter(d => d < Number(el.dataset.d)).length); if (y > -20) Ocean.sparks(card.x, y, el.style.getPropertyValue('--tc')); }
         }
       }
       // local depth ruler: a tick every 25m, labels every 100m
@@ -821,14 +822,14 @@
   function countUp(el, to, ms) {
     if (!ms || store.settings.motion === 'reduced') { el.textContent = to; return; }
     const t0 = performance.now();
-    const step = now => { const p = Math.min(1, (now - t0) / ms); el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+    let beat = 0; const step = now => { const p = Math.min(1, (now - t0) / ms); if (now - beat > 70) { beat = now; Sound.count(); } el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
     requestAnimationFrame(step);
   }
 
   function shareText(e) {
     const sq = { 0: '⬛', 10: '🟦', 15: '🟩', 30: '🟨', 60: '🟧', 85: '🟥', 100: '🟪' };
     const head = e.mode === 'daily' || e.mode === 'archive' ? `KRILLION #${e.dayNo}${e.mode === 'archive' ? ' (archive)' : ''}` : e.mode === 'pack' ? `KRILLION · ${(PACKS.find(p => p.key === e.key) || {}).name} pack` : e.mode === 'multi' ? `KRILLION · Match ${parseInvite(e.key).code} round ${parseInvite(e.key).round}` : 'KRILLION · Unlimited';
-    return `${head} 🦐\n${e.score}/700 · -${fmt(e.depth)}m\n${e.results.map(r => sq[r.score] || '⬛').join('')}${e.mode === 'multi' ? `\nSame dive: ${inviteUrl(e.key)}` : ''}`;
+    return `${head} 🦐\n${e.score}/700 · -${fmt(e.depth)}m\n${e.results.map(r => r.score ? sq[tierOf(r.score).score] : '⬛').join('')}${e.mode === 'multi' ? `\nSame dive: ${inviteUrl(e.key)}` : ''}`;
   }
   async function copyText(txt, done) {
     try { await navigator.clipboard.writeText(txt); toast(done); }
@@ -1077,7 +1078,7 @@
   function myDive() {
     if (!G || G.mode !== 'multi') return lastDive;
     const done = G.results.slice(0, G.idx + 1);
-    return { r: parseInvite(G.key).round, q: G.idx, ph: G.phase === 'intro' || G.phase === 'answering' ? 'ask' : 'locked', p: done.map(r => r ? r.score : 0), a: done.map(r => (r && r.answer || '').slice(0, 60)), k: { i: G.ids, j: trimAdj(G.adj) } };
+    return { r: parseInvite(G.key).round, q: G.idx, ph: G.phase === 'intro' || G.phase === 'answering' ? 'ask' : 'locked', p: done.map(r => r ? r.score : 0), a: done.map(r => (r && (r.answer || r.input) || '').slice(0, 60)), k: { i: G.ids, j: trimAdj(G.adj) } };
   }
   let lastStamp = 0; const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1)); // always rising, so a newer message never ties with the one before
   function publishMe() {
@@ -1123,7 +1124,7 @@
       p.id = pid; p.seen = stored ? 0 : Date.now(); // a stored message may be from someone long gone
       const was = old && isLive(old); peers.set(pid, p);
       if (p.bank !== BANK && !stored && !warnedBank) { warnedBank = true; toast('Someone here has a different game version. Everyone should refresh.'); }
-      if (isLive(p) && !was) { if (inRoom()) toast(`${p.name} joined`); if (Date.now() - lastBeat > 600) publishMe(); } // say hello back
+      if (isLive(p) && !was) { if (inRoom()) { toast(`${p.name} joined`); Sound.join(); } if (Date.now() - lastBeat > 600) publishMe(); } // say hello back
       // the host pressed start: dive with them
       if (isLive(p) && host() === p && p.where === 'dive' && p.d && p.d.q === 0 && p.d.ph === 'ask' && inRoom() && !showDaily && !played(store.mp.code, p.d.r) && $('#modal').hidden && $('#menu').hidden) return startGame('multi', `${store.mp.code}-${p.d.r}`);
     }
@@ -1148,25 +1149,25 @@
   }
   // Only that the answer went out: nothing here hints at how it will do, or at who has answered.
   function renderLocked() {
-    const r = G.results[G.idx], c = $('#lk-card'); c.hidden = !r.answer; c.textContent = r.answer ? `“${r.answer}”` : '';
+    const r = G.results[G.idx], c = $('#lk-card'), said = r.answer || r.input; c.hidden = !said; c.textContent = said ? `“${said}”` : '';
   }
   function startRace() {
     const r = G.results[G.idx];
     G.phase = 'race'; G.raceAt = Date.now(); save();
     publishMe(); renderHud(); renderRace(true);
     Ocean.setDepth(G.depth, { duration: 2400 });
-    if (r.score) Sound.correct(r.score); Sound.descend(1800);
+    Sound.descend(1800);
   }
   // every diver in this round, plus anyone who already finished it earlier
   function raceRows() {
     const i = G.idx, key = 'r' + parseInvite(G.key).round, sum = a => a.slice(0, i + 1).reduce((x, y) => x + y, 0);
-    const mine = G.results.map(r => r ? r.score : 0), rows = [{ id: store.mp.pid, joined: joinedAt, me: true, name: store.mp.name || 'You', s: mine[i], a: G.results[i].answer, total: sum(mine) }];
+    const mine = G.results.map(r => r ? r.score : 0), rows = [{ id: store.mp.pid, joined: joinedAt, me: true, name: store.mp.name || 'You', s: mine[i], a: G.results[i].answer || G.results[i].input, total: sum(mine) }];
     const seen = new Set();
     for (const p of diversWith()) { seen.add(p.id); if (p.d.p.length > i) rows.push({ id: p.id, joined: p.joined, name: p.name, s: p.d.p[i], a: p.d.a[i], total: sum(p.d.p) }); }
     for (const p of peers.values()) { const b = p.boards[key]; if (!seen.has(p.id) && b && b.done && p.bank === BANK) rows.push({ id: p.id, joined: p.joined, name: p.name, s: b.p[i] || 0, a: b.p[i] ? (p.d && p.d.r === parseInvite(G.key).round && p.d.a[i]) || tierOf(b.p[i]).name : '', total: sum(b.p) }); }
     return rows.sort(byJoin).slice(0, CREW_MAX);
   }
-  const RACE_STOPS = { 0: -0.06, 10: 0, 30: 0.27, 60: 0.52, 85: 0.76, 100: 1 }; // how far down the screen each score sinks; the first line is Plankton
+  const RACE_STOPS = { 0: 0, 10: 0, 30: 0.27, 60: 0.52, 85: 0.76, 100: 1 }; // how far down the screen each score sinks; the first line is Plankton
   const raceStop = s => RACE_STOPS[s ? tierOf(s).score : 0];
   let raceKey = '', raceTimers = [];
   function renderRace(animate) {
@@ -1176,27 +1177,29 @@
     const fresh = animate || box.hidden; raceKey = key + size;
     $('#phase-ask').hidden = true; $('#phase-reveal').hidden = true; $('#lock-box').hidden = true; document.body.classList.remove('locked', 'intro'); document.body.classList.add('racing');
     box.hidden = false; Ocean.hideShrimp(true);
-    const top = small ? 204 : Math.max(170, H * 0.25), bottom = H - (small ? 194 : 204), yOf = s => top + (bottom - top) * raceStop(s);
+    const top = small ? 206 : Math.max(178, H * 0.212), bottom = H - (small ? 166 : 138), yOf = s => top + (bottom - top) * raceStop(s);
+    const missY = small ? 134 : 118; // no answer: what they typed floats up, faded, above every line
     $('#race-lines').innerHTML = TIERS.slice().reverse().map(t => `<div class="tl" style="transform:translateY(${Math.round(yOf(t.score))}px)"><span>${iconImg(t.key, 'pix tag-ico')} ${small ? '' : `${t.name.toUpperCase()} · `}${t.score}</span></div>`).join('');
     const n = rows.length, gap = small ? 5 : 16, padL = small ? 6 : 24, padR = small ? 6 : Math.min(230, W * 0.16), room = W - padL - padR;
     const w = Math.min(230, (room - gap * (n - 1)) / n), x0 = padL + (room - w * n - gap * (n - 1)) / 2;
     const lanes = $('#race-lanes'), landNow = !fresh || store.settings.motion === 'reduced';
     const have = new Map([...lanes.children].map(el => [el.dataset.id, el])); if (fresh) { lanes.innerHTML = ''; have.clear(); raceTimers.forEach(clearTimeout); raceTimers = []; }
     rows.forEach((p, i) => {
-      const t = p.s ? tierOf(p.s) : null, text = p.a ? `“${p.a}”` : 'NO CATCH', late = !have.has(p.id);
+      const t = p.s ? tierOf(p.s) : null, text = p.a ? `“${p.a}”` : 'NO ANSWER', late = !have.has(p.id), end = p.s ? yOf(p.s) : missY;
       const longest = Math.max(...text.split(' ').map(q => q.length));
       const fs = clampN(Math.min((w - (small ? 12 : 26)) / (longest * 0.45), text.length > 26 ? 20 : 29), small ? 9.5 : 15, 29);
       const el = have.get(p.id) || document.createElement('div'); have.delete(p.id); el.dataset.id = p.id;
-      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? yOf(0) : yOf(p.s)}px`;
-      el.className = `lane${p.me ? ' me' : ''}${!late || landNow ? ' landed' : ' go'}`;
-      el.innerHTML = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div>`;
+      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? yOf(0) : end}px`;
+      el.className = `lane${p.me ? ' me' : ''}${p.s ? '' : ' missed'}${!late || landNow ? ' landed' : ' go'}`;
+      el.innerHTML = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><div class="ln-foot"><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div></div>`;
       if (late) lanes.appendChild(el);
       if (late && !landNow) {
         const cx = x0 + i * (w + gap) + w / 2, dur = 500 + Math.max(0, raceStop(p.s)) * 2300;
         raceTimers.push(setTimeout(() => Ocean.ring(cx, top - 20, n > 3 ? 12 : 20, w * 0.4, 30), 160));
-        raceTimers.push(setTimeout(() => { el.style.setProperty('--dur', `${dur}ms`); el.style.setProperty('--y', `${yOf(p.s)}px`); }, 620));
+        raceTimers.push(setTimeout(() => { el.style.setProperty('--dur', `${dur}ms`); el.style.setProperty('--y', `${end}px`); if (p.me && !p.s) Sound.float(); }, 620));
         for (let k = 1; k < 5; k++) raceTimers.push(setTimeout(() => Ocean.ring(cx, el.getBoundingClientRect().top - 30, 3, w * 0.3, 10), 620 + dur * k / 5));
-        raceTimers.push(setTimeout(() => el.classList.replace('go', 'landed'), 620 + dur));
+        raceTimers.push(setTimeout(() => { el.classList.replace('go', 'landed'); if (!p.s) return p.me && Sound.miss(); Sound.land(t.score); if (p.me) Sound.correct(t.score); }, 620 + dur));
+        if (p.me && p.s) TIERS.slice().reverse().filter(x => x.score > 10 && x.score <= t.score).forEach((x, k) => raceTimers.push(setTimeout(() => Sound.pass(k), 620 + dur * (0.25 + 0.7 * raceStop(x.score) / Math.max(0.01, raceStop(p.s))))));
       }
     });
     have.forEach(el => el.remove());
@@ -1373,7 +1376,7 @@
     $$('#modal [data-close]').forEach(b => b.onclick = closeModal);
     setTimeout(() => ($('#modal-body button, #modal-body input') || $('#modal [data-close]')).focus({ preventScroll: true }), 30);
   }
-  function closeModal() { $('#modal').hidden = true; restoreFocus(); }
+  function closeModal() { if (!$('#modal').hidden) Sound.close(); $('#modal').hidden = true; restoreFocus(); }
   function restoreFocus() {
     if (G && G.phase === 'answering' && document.body.dataset.screen === 'game') $('#answer').focus({ preventScroll: true });
     else if (lastFocus && document.contains(lastFocus)) lastFocus.focus({ preventScroll: true });
@@ -1389,7 +1392,7 @@
     $('#menu-acts').hidden = !G;
     setTimeout(() => $('#menu .tile').focus({ preventScroll: true }), 30);
   }
-  function closeMenu() { $('#menu').hidden = true; restoreFocus(); }
+  function closeMenu() { if (!$('#menu').hidden) Sound.close(); $('#menu').hidden = true; restoreFocus(); }
   let toastT = null;
   function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 2200); }
 
@@ -1477,6 +1480,9 @@
       }
       if (document.body.dataset.screen === 'game' && G && G.phase === 'answering' && e.key.length === 1 && !e.metaKey && !e.ctrlKey) $('#answer').focus();
     });
+    // anything pressed that made no sound of its own gets a click
+    document.addEventListener('click', e => { const b = e.target.closest('button, a[href], summary, select, input[type=checkbox], input[type=range], [role=button]'); if (b && !b.disabled && Sound.quiet(60)) Sound.click(); });
+    document.addEventListener('pointerover', e => { const b = e.pointerType === 'mouse' && e.target.closest('button, a[href]'); if (b && !b.disabled && !b.contains(e.relatedTarget)) Sound.hover(); });
     document.addEventListener('pointerdown', () => { Sound.unlock(); if (store.settings.sound && store.settings.ambience) Sound.startAmbience(); }, { once: true });
     document.addEventListener('keydown', () => { Sound.unlock(); if (store.settings.sound && store.settings.ambience) Sound.startAmbience(); }, { once: true });
     window.addEventListener('storage', e => { if (e.key === SKEY && !G) { load(); if (document.body.dataset.screen === 'title') updateTitle(); } });
@@ -1518,6 +1524,6 @@
   }
 
   // test hooks (used by automated checks; harmless in play)
-  window.__krillion = { randomIds, markSeen, seenBits, seenFrom, livePoints, castVote, roundPlan, get G() { return G; }, get store() { return store; }, get peers() { return peers; }, get joinedAt() { return joinedAt; }, set joinedAt(v) { joinedAt = v; }, crew, POOL, shareBelow, showResults, dailyIds, randomIds, seriesIds, makeCode, parseInvite, PACKS, inPack, QS, BY_ID, submit, next, skip, finish };
+  window.__krillion = { BANK, randomIds, markSeen, seenBits, seenFrom, livePoints, castVote, roundPlan, get G() { return G; }, get store() { return store; }, get peers() { return peers; }, get joinedAt() { return joinedAt; }, set joinedAt(v) { joinedAt = v; }, crew, POOL, shareBelow, showResults, dailyIds, randomIds, seriesIds, makeCode, parseInvite, PACKS, inPack, QS, BY_ID, submit, next, skip, finish };
   boot();
 })();

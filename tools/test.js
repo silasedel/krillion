@@ -25,6 +25,12 @@ const typo = (qText, input, want) => { const q = QS.find(x => x.q === qText); if
 typo('Name a chemical element.', 'tungstun', 'Tungsten');
 typo('Name a pizza topping.', 'peperoni', 'Pepperoni');
 typo('Name a pizza topping.', 'extra mozarella', 'extra mozzarella');
+// made-up phrases are corrected to the plain answer; real, more specific things count
+const real = (qText, input, yes) => { const q = QS.find(x => x.q === qText); if (!q) return; checks++; const c = M.matchExact(q, input) || M.matchContained(q, input); if (!!c !== yes) fail(`"${input}" on "${qText}" ${c ? 'counted' : 'did not count'}`); if (!yes && !M.suggest(q, input)) fail(`"${input}" had no correction`); };
+real('Name a vegetable.', 'big lettuce', false);
+real('Name a vegetable.', 'iceberg lettuce', true);
+real('Name a fruit.', 'apple grape banana', false);
+real('Name a tool, weapon or piece of armor in Minecraft.', 'silk touch diamond hoe', true);
 probe('Name a chemical element.', 'HAFNIUM', 'Hafnium');
 probe('Name a chemical element.', 'kryptonite', null);
 console.log(`match checks: ${checks}, failures: ${fails}`);

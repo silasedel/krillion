@@ -290,8 +290,7 @@
       const left = Math.max(0, G.phaseEnd - now);
       const frac = left / ANSWER_MS; const sec = Math.ceil(left / 1000);
       $('#timer-num').textContent = sec;
-      $('#timer-ring').style.strokeDashoffset = String(157.08 * (1 - frac));
-      $('#timer-hand').setAttribute('transform', `rotate(${(-360 * (1 - frac)).toFixed(1)} 32 32)`);
+      $('#timer-hand').style.transform = `rotate(${((ANSWER_MS - left) * 0.06).toFixed(1)}deg)`; // sonar sweep: once around every 6 seconds
       $('#time-fill').style.width = `${frac * 100}%`;
       const urgent = left <= 5000;
       $('#timer').classList.toggle('urgent', urgent); $('#time-fill').classList.toggle('urgent', urgent);

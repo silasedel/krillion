@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b1d36">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b1d36'/%3E%3Cpath fill='%23e8463c' d='M3 6h8v1h2v2h1v2H4v-1H2V8h1z'/%3E%3Cpath fill='%23ff8f73' d='M5 6h5v1H5z'/%3E%3Crect x='12' y='8' width='1' height='1' fill='%23111'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/vt323.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=27">
+<link rel="stylesheet" href="css/style.css?v=28">
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
@@ -100,12 +100,16 @@
         </div>
         <form class="answer-row" id="answer-form" autocomplete="off">
           <div class="timer" id="timer" aria-live="off">
-            <svg viewBox="0 0 64 64">
-              <circle class="t-disc" cx="32" cy="32" r="27"/>
-              <circle class="t-bg" cx="32" cy="32" r="25"/>
-              <circle class="t-fg" id="timer-ring" cx="32" cy="32" r="25"/>
-              <circle class="t-inner" cx="32" cy="32" r="27"/>
-              <line class="t-hand" id="timer-hand" x1="32" y1="32" x2="32" y2="9"/>
+            <svg viewBox="0 0 66 66">
+              <defs>
+                <radialGradient id="tm-disc"><stop offset="0" stop-color="#131a29"/><stop offset=".62" stop-color="#141c2b"/><stop offset="1" stop-color="#192434"/></radialGradient>
+                <linearGradient id="tm-hand" gradientUnits="userSpaceOnUse" x1="0" y1="33" x2="0" y2="5"><stop class="th-a" offset="0"/><stop class="th-b" offset=".62"/><stop class="th-c" offset="1"/></linearGradient>
+              </defs>
+              <circle class="t-disc" cx="33" cy="33" r="29"/>
+              <circle class="t-gap" cx="33" cy="33" r="30"/>
+              <circle class="t-edge" cx="33" cy="33" r="32"/>
+              <circle class="t-inner" cx="33" cy="33" r="20.5"/>
+              <g class="t-hand" id="timer-hand"><rect x="32" y="4" width="2" height="29" fill="url(#tm-hand)"/></g>
             </svg>
             <span id="timer-num">25</span>
           </div>
@@ -295,17 +299,17 @@
   <div class="zone-banner" id="zone-banner"></div>
 </div>
 
-<script src="js/db.js?v=27"></script>
-<script src="data/questions.bundle.js?v=27"></script>
-<script src="data/difficulty.js?v=27"></script>
-<script src="data/wording.js?v=27"></script>
-<script src="js/match.js?v=27"></script>
-  <script src="js/learn.js?v=27"></script>
-<script src="js/sound.js?v=27"></script>
-<script src="data/pool.js?v=27"></script>
-<script src="js/art.js?v=27"></script>
-<script src="js/ocean.js?v=27"></script>
-<script src="js/net.js?v=27"></script>
-<script src="js/game.js?v=27"></script>
+<script src="js/db.js?v=28"></script>
+<script src="data/questions.bundle.js?v=28"></script>
+<script src="data/difficulty.js?v=28"></script>
+<script src="data/wording.js?v=28"></script>
+<script src="js/match.js?v=28"></script>
+  <script src="js/learn.js?v=28"></script>
+<script src="js/sound.js?v=28"></script>
+<script src="data/pool.js?v=28"></script>
+<script src="js/art.js?v=28"></script>
+<script src="js/ocean.js?v=28"></script>
+<script src="js/net.js?v=28"></script>
+<script src="js/game.js?v=28"></script>
 </body>
 </html>

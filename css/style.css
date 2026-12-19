@@ -141,10 +141,7 @@ button:disabled { cursor: default; opacity: .45; }
 .reading .answer-row, .reading .time-bar, .reading .tried { opacity: .35; }
 .timer { position: relative; width: clamp(56px, 6vw, 84px); height: clamp(56px, 6vw, 84px); flex: none; display: grid; place-items: center; }
 .timer svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
-.t-bg { fill: rgba(9,24,46,.85); stroke: rgba(127,233,240,.18); stroke-width: 4; }
-.t-fg { fill: none; stroke: var(--cyan-2); stroke-width: 4; stroke-dasharray: 119.38; stroke-dashoffset: 0; transition: stroke-dashoffset .1s linear; }
 .timer span { position: relative; font-size: clamp(1.4rem, 1rem + 1vw, 2.1rem); font-weight: 600; color: var(--white); }
-.timer.urgent .t-fg { stroke: var(--pink); }
 .timer.urgent span { color: var(--pink); animation: pulse .5s steps(2) infinite; }
 @keyframes pulse { 50% { opacity: .55; } }
 #answer { flex: 1; min-width: 0; height: clamp(46px, 5.4vw, 62px); border: 2px solid var(--line); background: rgba(6,16,32,.92); padding: 0 .7em; color: var(--white);
@@ -564,12 +561,10 @@ body.sinking .tier-lines { display: block; }
 .dock .timer { width: clamp(64px, 7.6vw, 96px); height: clamp(64px, 7.6vw, 96px); align-self: flex-start; margin: 6px 0 0; }
 .timer svg { transform: none; }
 .t-disc { fill: #0d1422; stroke: #1f2a3e; stroke-width: 2; }
-.t-bg { fill: none; stroke: rgba(79,163,191,.18); stroke-width: 4; }
-.t-fg { fill: none; stroke: #4fa3bf; stroke-width: 4; stroke-dasharray: 157.08; transform: rotate(-90deg); transform-origin: 32px 32px; transition: stroke-dashoffset .1s linear; }
 .t-inner { fill: none; stroke: rgba(79,163,191,.35); stroke-width: 1.5; }
 .t-hand { stroke: rgba(111,214,246,.55); stroke-width: 2; }
 .dock .timer span { font-family: var(--px); color: #6fd6f6; font-size: clamp(1.2rem, .9rem + .8vw, 1.8rem); }
-.timer.urgent .t-fg, .timer.urgent .t-hand { stroke: var(--pink); }
+
 @media (max-width: 760px) { .suggest-box { white-space: normal; width: 92%; padding: .7em 1em; } .btn-divego { min-width: 76px; letter-spacing: .1em; } }
 /* question card lifts and fades away as the answer starts sinking */
 body.sinking #phase-ask .q-box { animation: qout .35s ease-out forwards; }
@@ -1013,7 +1008,6 @@ body.sink-dark .tier-lines { opacity: 1; --m: radial-gradient(circle at var(--cx
 }
 
 .rev-mid { top: -6vh; } .rev-mid .tier-icon, .rev-mid .tier-name, .rev-mid .pts { filter: saturate(1.3) brightness(1.1); }
-.dock .timer .t-fg { stroke: #24407a; } .dock .timer.urgent .t-fg { stroke: var(--pink); }
 
 /* results: exact offsets and colours */
 #screen-results { --cy: #55d3f0; --cyan-2: #55d3f0; }
@@ -1029,8 +1023,14 @@ body.sink-dark .tier-lines { opacity: 1; --m: radial-gradient(circle at var(--cx
 #res-race { margin: 34px 0 2.2em; }
 /* the sinking card's sway, tilt and stretch come from placeSink() */
 .sink { transform-origin: 0 0; } .sink-inner { animation: none; transform: translate(-50%, -50%); } .sink.go .sink-inner { animation: hit .42s cubic-bezier(.3, 1.2, .5, 1); }
-/* countdown: no outer ring */
-.timer .t-fg, .timer .t-bg { display: none; } .timer .t-disc { stroke: none; }
+/* countdown: a small sonar dial */
+.timer svg { overflow: visible; filter: drop-shadow(0 0 5px rgba(79, 163, 191, .3)); }
+.timer .t-disc { fill: url(#tm-disc); stroke: none; } .timer .t-gap { fill: none; stroke: #0c0f18; stroke-width: 2; } .timer .t-edge { fill: none; stroke: #202945; stroke-width: 2; } .timer .t-inner { fill: none; stroke: #2a4557; stroke-width: 1; }
+.timer .t-hand { stroke: none; --th: #78dcff; transform-origin: 33px 33px; transition: transform .1s linear; filter: drop-shadow(0 0 4px color-mix(in srgb, var(--th) 70%, transparent)); }
+.th-a { stop-color: var(--th, #78dcff); stop-opacity: .95; } .th-b { stop-color: var(--th, #78dcff); stop-opacity: .48; } .th-c { stop-color: var(--th, #78dcff); stop-opacity: .05; }
+.dock .timer { width: 66px; height: 66px; margin: -4px 0 0 -2px; } .dock .timer span { font-size: 26px !important; color: #78dcff; text-shadow: 0 0 9px rgba(120, 220, 255, .5); }
+.timer.urgent { --th: var(--pink); } .timer.urgent .t-hand { stroke: none; --th: var(--pink); } .timer.urgent .t-edge { stroke: #4a2440; } .dock .timer.urgent span { color: var(--pink); text-shadow: 0 0 9px rgba(255, 92, 138, .5); }
+@media (max-width: 760px) { .dock .timer { width: 54px; height: 54px; margin: 2px 0 0 -2px; } .dock .timer span { font-size: 22px !important; } }
 /* multiplayer: the sent answer floats here until everyone has answered */
 body.locked .dock .answer-row, body.locked .dock .under-row { display: none; }
 .lock-box { display: flex; flex-direction: column; align-items: center; gap: 34px; padding-bottom: clamp(36px, 9vh, 92px); }

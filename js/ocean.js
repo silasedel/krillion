@@ -362,8 +362,8 @@
     const t = hi.createRadialGradient(x, y, 0, x, y, 88); t.addColorStop(0, `rgba(32,100,122,${0.62 * a})`); t.addColorStop(0.5, `rgba(25,82,104,${0.36 * a})`); t.addColorStop(1, 'rgba(14,50,64,0)');
     hi.fillStyle = t; hi.fillRect(x - 88, y - 88, 176, 176);
     if (O.sinking && !O.reduced && Math.random() < dt * (O.darkOn ? 5 : 9)) {
-      const w = O.darkOn ? 30 : 170;
-      O.bubbles.push({ x: x + (Math.random() - 0.5) * 2 * w, y: y + (O.darkOn ? -40 : 60) + (Math.random() - 0.5) * 110, vx: 0, vy: O.camV * O.ppm * O.scale * 0.6 - 18, r: 2 + Math.random() * 2, life: 0.9 + Math.random() * 0.7, age: 0, ph: Math.random() * 6 });
+      const w = O.darkOn ? 30 : 70;
+      O.bubbles.push({ x: x + (Math.random() - 0.5) * 2 * w, y: y + (O.darkOn ? -40 : -20) + (Math.random() - 0.5) * 110, vx: 0, vy: O.camV * O.ppm * O.scale * 0.6 - 18, r: 2 + Math.random() * 2, life: 0.9 + Math.random() * 0.7, age: 0, ph: Math.random() * 6 });
     }
   }
 
@@ -525,17 +525,6 @@
       if (!side) hi.drawImage(r.c, 0, y, r.w, r.h); else { hi.save(); hi.translate(O.cw, 0); hi.scale(-1, 1); hi.drawImage(r.c, 0, y, r.w, r.h); hi.restore(); }
     }
   }
-  // a rare answer (the squid) leaves puffs of ink hanging in the water behind it
-  const inks = [];
-  function drawInk(hi, dt) {
-    for (let i = inks.length - 1; i >= 0; i--) {
-      const k = inks[i]; k.age += dt; k.y -= (O.camV || 0) * 2 * dt; if (k.age > k.life || k.y < -80) { inks.splice(i, 1); continue; }
-      const a = Math.min(1, k.age * 5) * Math.min(1, (k.life - k.age) / 1.1), r = k.r * (0.7 + 0.5 * (1 - Math.exp(-k.age * 1.6)));
-      const g = hi.createRadialGradient(k.x, k.y, 0, k.x, k.y, r); g.addColorStop(0, `rgba(46,2,10,${0.86 * a})`); g.addColorStop(0.5, `rgba(52,4,14,${0.6 * a})`); g.addColorStop(1, 'rgba(70,8,20,0)');
-      hi.fillStyle = g; hi.fillRect(k.x - r, k.y - r, r * 2, r * 2);
-    }
-  }
-
   function drawTrench(ctx) {
     const ppm = O.ppm, yFloor = (7120 - O.topM) * ppm;
     // dramatic spires rising from the floor and vents
@@ -595,29 +584,14 @@
     hi.lineWidth = 1.1;
     for (let i = O.bubbles.length - 1; i >= 0; i--) {
       const b = O.bubbles[i]; b.age += dt;
-      b.y += (b.vy - cam * 0.75) * dt; b.x += (b.vx * Math.exp(-b.age) + Math.sin(b.ph + b.age * 2.4) * 5) * dt;
+      b.y += Math.min(-14, b.vy - cam * 0.75) * dt; // bubbles only ever rise
+      b.x += (b.vx * Math.exp(-b.age) + Math.sin(b.ph + b.age * 2.4) * 5) * dt;
       if (b.age > b.life || b.y < -20) { O.bubbles.splice(i, 1); continue; }
       const a = 0.72 * Math.min(1, b.age * 8, (b.life - b.age) * 1.6);
       if (b.sq) { hi.globalAlpha = a; hi.fillStyle = b.sq; hi.fillRect(b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); hi.globalAlpha = 1; continue; }
       hi.strokeStyle = `rgba(146,156,192,${a.toFixed(3)})`; hi.beginPath(); hi.arc(b.x, b.y, b.r, 0, 6.2832); hi.stroke();
     }
   }
-  // the impact: a teal bloom behind the answer and an arc of glowing dots pushed out below it
-  function drawSplash(hi, dt) {
-    const sp = O.splash; if (!sp) return;
-    sp.age += dt; if (sp.age > sp.life) { O.splash = null; return; }
-    sp.y -= (O.camV || 0) * O.ppm * O.scale * 0.75 * dt;
-    const a = Math.min(1, sp.age * 6) * Math.min(1, (sp.life - sp.age) / 0.7), R = 104;
-    const g = hi.createRadialGradient(sp.x, sp.y, 0, sp.x, sp.y, R);
-    g.addColorStop(0, `rgba(44,84,98,${0.62 * a})`); g.addColorStop(0.45, `rgba(36,68,82,${0.4 * a})`); g.addColorStop(1, 'rgba(30,60,74,0)');
-    hi.fillStyle = g; hi.fillRect(sp.x - R, sp.y - R, R * 2, R * 2);
-    const push = 1 - Math.exp(-sp.age * 2.2);
-    for (let i = -4; i <= 4; i++) {
-      const dx = i * 53 * (0.4 + 0.6 * push), y = sp.y + 60 + 157 * push + dx * dx / 960;
-      hi.fillStyle = `rgba(74,140,164,${(0.62 * a * (1 - Math.abs(i) / 6)).toFixed(3)})`; hi.beginPath(); hi.arc(sp.x + dx, y, 2.3, 0, 6.2832); hi.fill();
-    }
-  }
-
   function vignette(ctx) {
     const m = O.topM + O.H / O.ppm / 2;
     const a = clamp((m - 1500) / 5000, 0, 0.55);
@@ -663,7 +637,7 @@
     const yTop = ySurf * O.scale;
     hi.setTransform(O.dpr, 0, 0, O.dpr, 0, 0); hi.imageSmoothingEnabled = false;
     hi.drawImage(O.lo, 0, 0, O.W * O.scale, O.H * O.scale);
-    drawFish(hi); drawRocks(hi); drawSurface(hi, yTop); drawSnow(hi); drawLurker(hi, yTop); drawDark(hi, dt); drawTrail(hi, dt); drawInk(hi, dt); drawSplash(hi, dt);
+    drawFish(hi); drawRocks(hi); drawSurface(hi, yTop); drawSnow(hi); drawLurker(hi, yTop); drawDark(hi, dt); drawTrail(hi, dt);
     if (O.dusk > 0.01 && O.view === 'results') { hi.fillStyle = `rgba(5,24,42,${0.74 * O.dusk})`; hi.beginPath(); hi.moveTo(0, yTop + swell(0)); for (let x = 8; x <= O.cw + 8; x += 8) hi.lineTo(x, yTop + swell(x)); hi.lineTo(O.cw + 8, O.ch); hi.lineTo(0, O.ch); hi.fill(); }
     drawBubbles(hi, dt); drawShrimp(hi);
     requestAnimationFrame(frame);
@@ -681,7 +655,7 @@
     },
     setView(v, instant) { O.view = v; O.showShrimp = v === 'game' || v === 'intro'; if (instant) O.topM = viewTop(); },
     setDark(on) { O.darkOn = !!on; },
-    sparks(x, y, color) { if (!O.reduced) for (let i = 0; i < 9; i++) O.bubbles.push({ sq: color, x: x + (Math.random() - 0.5) * 70, y: y + (Math.random() - 0.5) * 12, vx: (Math.random() - 0.5) * 40, vy: -20 + Math.random() * 50, r: 1.5 + Math.random() * 1.5, life: 0.7 + Math.random() * 0.8, age: 0, ph: 0 }); },
+    sparks(x, y, color) { if (!O.reduced) for (let i = 0; i < 9; i++) O.bubbles.push({ sq: color, x: x + (Math.random() - 0.5) * 70, y: y + (Math.random() - 0.5) * 12, vx: (Math.random() - 0.5) * 40, vy: -20 - Math.random() * 40, r: 1.5 + Math.random() * 1.5, life: 0.7 + Math.random() * 0.8, age: 0, ph: 0 }); },
     hideShrimp(h) { if (h && !O.hidden) O.bubbles.forEach(b => { b.life = Math.min(b.life, b.age + 0.45); }); O.hidden = h; },
     setReduced(r) { O.reduced = !!r; },
     setDepth(m, opts = {}) {
@@ -694,14 +668,12 @@
     get depth() { return O.shrimpM; },
     get speed() { return (O.camV || 0) * O.ppm * O.scale; }, // how fast the water scrolls up, CSS px per second
     // the answer hits the water at x, y (CSS px)
-    splash(x, y, w = 200) { O.splash = { x, y: y - 39, age: 0, life: 1.5 }; if (!O.reduced) ring(x - 10, y - 30, 9, 60, 40); },
+    splash(x, y) { if (!O.reduced) ring(x - 10, y - 69, 12, 60, 40); },
     ring(x, y, n, sx, sy) { if (!O.reduced) ring(x, y, n, sx, sy); },
     set onDepth(fn) { O.onDepth = fn; },
     setMode(m) { O.mode = m; },
     // during a sink the page says where the card and the shrimp are (CSS px); null lets the shrimp drift again
     pin(card, shrimp) { if (O.card && !card) O.lastCard = O.card; O.card = card; O.pin = shrimp; },
-    ink(x, y, r) { if (!O.reduced) inks.push({ x, y, r, age: 0, life: 4.6 + Math.random() }); },
-    clearInk() { inks.length = 0; },
     // CSS-pixel screen position helpers for DOM overlays
     depthToScreenY(d) { return (d - O.topM) * O.ppm * O.scale; },
     screenYToDepth(y) { return y / (O.ppm * O.scale) + O.topM; },

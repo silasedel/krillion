@@ -14,18 +14,18 @@
   const READ_MS = 3000, ANSWER_MS = 25000, PER_GAME = 7, MAX_SCORE = 700;
   const EPOCH = '2026-09-01'; // Daily Dive #1
   const PACKS = [
-    { key: 'geography', name: 'Geography', blurb: 'Countries, capitals, rivers, peaks and every corner of the map.' },
-    { key: 'movies', name: 'Movies & TV', blurb: 'Directors, franchises, characters and the small screen.' },
-    { key: 'sports', name: 'Sports', blurb: 'Teams, tournaments, legends and the rules of the game.' },
-    { key: 'gaming', name: 'Gaming', blurb: 'Pokémon, Minecraft, Nintendo, consoles and classics.' },
-    { key: 'minecraft', name: 'Minecraft', blurb: 'Mobs, blocks, redstone, the Nether and every way to die.' },
-    { key: 'horses', name: 'Horses', blurb: 'Tack, coats, gaits, famous horses and barn life.' },
-    { key: 'food', name: 'Food & Drink', blurb: 'Snacks, menus, candy, toppings and drinks.' },
-    { key: 'science', name: 'Science & Nature', blurb: 'Elements, planets, the human body and the animal kingdom.' },
-    { key: 'music', name: 'Music', blurb: 'Instruments, bands, albums, composers and musicals.' },
-    { key: 'language', name: 'Language & Lit', blurb: 'Words, alphabets, languages and literature.' },
-    { key: 'pop', name: 'Pop Culture', blurb: 'Celebrities, internet, apps, snacks and everything trending.' },
-    { key: 'fun', name: 'Fun & Random', blurb: 'Things that use suction, junk-drawer finds, Minecraft blocks and more.' },
+    { key: 'geography', name: 'Geography' },
+    { key: 'movies', name: 'Movies & TV' },
+    { key: 'sports', name: 'Sports' },
+    { key: 'gaming', name: 'Gaming' },
+    { key: 'minecraft', name: 'Minecraft' },
+    { key: 'horses', name: 'Horses' },
+    { key: 'food', name: 'Food & Drink' },
+    { key: 'science', name: 'Science & Nature' },
+    { key: 'music', name: 'Music' },
+    { key: 'language', name: 'Language & Lit' },
+    { key: 'pop', name: 'Pop Culture' },
+    { key: 'fun', name: 'Fun & Random' },
   ];
 
   // ---------- question pool ----------
@@ -80,11 +80,11 @@
   // entertainment trails, and any dive can come out science-heavy, geography-heavy or mixed.
   const WEIGHTS = { science: 3, geography: 2.6, general: 2, language: 1.4, fun: 1.3, sports: 0.9, gaming: 0.9, pop: 0.9, music: 0.6, movies: 0.45 };
   // From this date on (and in Unlimited and multiplayer right away) prompts come from the pool.
-  // Minecraft and horses turn up about every third dive each. Earlier dailies never change.
+  // Minecraft and horses are small topics with packs of their own: each turns up in about one dive in ten. Earlier dailies never change.
   const POOL_FROM = '2026-12-20';
   // Dives that were already live when the pool changed stay exactly as they were.
   const FIXED = { '2026-12-19': ['spo-0062', 'new-0372', 'new-0335', 'gen-0181', 'sch-0028', 'mus-0003', 'new-0213'] };
-  const TOPIC_WEIGHTS = { fun: 3.2, general: 2.6, science: 1.4, language: 1.2, sports: 1.1, pop: 1.2, geography: 1.2, movies: 0.9, gaming: 0.9, music: 0.8, minecraft: 0.8, horses: 0.8 };
+  const TOPIC_WEIGHTS = { fun: 3.2, general: 2.6, science: 1.4, language: 1.2, sports: 1.1, pop: 1.2, geography: 1.2, movies: 0.9, gaming: 0.9, music: 0.8, minecraft: 0.2, horses: 0.2 };
   const CAPPED = ['minecraft', 'horses']; // at most one of each per dive
   const MAX_VAGUE = 4; // "Name something…" prompts per dive
   function pickPack(rand, exclude, weights = WEIGHTS) {
@@ -307,7 +307,7 @@
     needVocab();
     // Enter on the corrected spelling: it is now spelled right, so it goes through the normal check
     const typed = pendingSuggest && pendingSuggest.n === n ? pendingSuggest.typed : val;
-    const m = window.Match.matchExact(curQ(), val);
+    const m = window.Match.matchExact(curQ(), val) || window.Match.matchLoose(curQ(), val);
     if (m) return accept(m.answer, typed, m.label && m.label !== m.answer.name ? m.label : undefined); // show the name they used
     const mc = window.Match.matchContained(curQ(), val);
     if (mc) return accept(mc.answer, typed, titleCase(val), mc);
@@ -338,7 +338,7 @@
   const titleCase = s => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   function accept(ans, input, display, mc) {
     clearSuggest();
-    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: mc ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, mc.detail, mc.mc)) : pointsOf(ans) });
+    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: mc ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, mc.detail, mc.mc, mc.plain)) : pointsOf(ans) });
     const t = tierOf(ans.score);
     // display: what the player typed when it was a longer phrase containing a valid answer
     G.results[G.idx] = { id: G.ids[G.idx], answer: display || ans.name, matched: ans.name, input, score: ans.score, tries: G.tries.slice() };
@@ -363,7 +363,7 @@
     const val = ($('#answer').value || G.input || '').trim();
     if (val) { // out of time: a misspelling is corrected for them, the same way as when they submit it
       needVocab(); clearSuggest();
-      const m = window.Match.matchExact(curQ(), val); if (m) return accept(m.answer, val, m.label && m.label !== m.answer.name ? m.label : undefined);
+      const m = window.Match.matchExact(curQ(), val) || window.Match.matchLoose(curQ(), val); if (m) return accept(m.answer, val, m.label && m.label !== m.answer.name ? m.label : undefined);
       const mc = window.Match.matchContained(curQ(), val); if (mc) return accept(mc.answer, val, titleCase(val), mc);
       const sg = window.Match.suggest(curQ(), val), fix = sg && (sg.typo || sg.base) && sg.label;
       if (fix) { const x = window.Match.matchExact(curQ(), fix); if (x) return accept(x.answer, val, x.label && x.label !== x.answer.name ? x.label : undefined); }
@@ -534,8 +534,7 @@
     document.body.classList.add('sinking');
     placeSink();
     const { x, y } = sinkSpot(0);
-    setTimeout(() => { if (!box.hidden) { Ocean.splash(x, y - 28, box.firstElementChild.offsetWidth); Ocean.ring(x, y + window.innerHeight * 0.32, 14, Math.min(230, window.innerWidth * 0.4), 45); } }, 120);
-    if (t.score === 60) [[0, 46], [420, 26]].forEach(([ms, size]) => setTimeout(() => { if (!box.hidden) Ocean.ink(x - 12 + ms / 18, y - 62, size); }, 260 + ms)); // squid ink
+    setTimeout(() => { if (!box.hidden) { Ocean.splash(x, y - 28); } }, 120);
     const reduced = store.settings.motion === 'reduced';
     const dur = reduced ? 0 : 1500 + t.depth * 1.9;
     setTimeout(() => {
@@ -546,8 +545,8 @@
     sinkTimer = setTimeout(afterSink, (reduced ? 900 : SINK_HOLD + dur + 800));
   }
   // The answer starts on the first line, Plankton, and lands exactly on the line of its own score: the water
-  // scrolls up past it and the next line down comes to meet it. While it is dragged it plunges ahead, sways
-  // from side to side and tilts with the swing; a Plankton answer only dips a few millimetres and stays put.
+  // scrolls up past it and the next line down comes to meet it. While it is dragged it plunges ahead
+  // and tilts from one side to the other; a Plankton answer is only nudged down a few millimetres and rocks there.
   const SINK_HOLD = 350, PLANKTON_M = 100;
   let pull = 0, pullT = 0, sway = 0;
   function sinkSpot(t) {
@@ -555,15 +554,15 @@
     const v = still ? 0 : Math.min(1, Math.max(0, Ocean.speed) / 1100);
     pull += (v - pull) * (1 - Math.exp(-dt * (v > pull ? 5 : 3.4))); sway += dt * (2.6 + 2.2 * pull);
     if (still) return { x: window.innerWidth / 2, y: window.innerHeight * 0.228 + 2 * PLANKTON_M, r: 0, sx: 1, sy: 1 };
-    return {
-      x: window.innerWidth / 2 + (4 + 24 * pull) * Math.sin(sway) + 7 * pull * Math.sin(sway * 2.3 + 1),
-      y: window.innerHeight * 0.228 + 2 * PLANKTON_M - 22 * Math.exp(-t * 4) + 74 * pull + (1.5 + 7 * pull) * Math.sin(sway * 1.7),
-      r: -(1.6 + 8 * pull) * Math.cos(sway), sx: 1 - 0.05 * pull, sy: 1 + 0.09 * pull,
+    return { // no drifting sideways and hardly any bobbing: it is nudged down, then rocks on the spot, more while it is dragged
+      x: window.innerWidth / 2 + 6 * pull * Math.sin(sway * 2.3 + 1),
+      y: window.innerHeight * 0.228 + 2 * PLANKTON_M - 22 * Math.exp(-t * 4) + 74 * pull + 3 * pull * Math.sin(sway * 1.7),
+      r: (8 + 3 * pull) * Math.cos(sway) * (1 - Math.exp(-t * 5)), sx: 1 - 0.05 * pull, sy: 1 + 0.09 * pull,
     };
   }
   function placeSink() {
     const t = Math.max(0, (performance.now() - sinkT0) / 1000), c = sinkSpot(t), k = 1 - Math.exp(-t / 0.9), half = $('#sink').firstElementChild.offsetWidth / 2;
-    Ocean.pin(c, { x: Math.min(window.innerWidth - 24, c.x + Math.min(half + 4, 38 + 50 * k)), y: c.y - 42 - (35 - 14 * pull) * k + 3 * Math.sin(t * 2.6) });
+    Ocean.pin(c, { x: Math.min(window.innerWidth - 24, c.x + Math.min(half + 4, 38 + 50 * k)), y: c.y - 42 - (35 - 14 * pull) * k + Math.sin(t * 2.6) });
     $('#sink').style.transform = `translate(${c.x.toFixed(1)}px, ${c.y.toFixed(1)}px) rotate(${c.r.toFixed(2)}deg) scale(${c.sx.toFixed(3)}, ${c.sy.toFixed(3)})`;
     if (Math.random() < pull * 0.5) Ocean.ring(c.x, c.y - 18, 1, half, 8); // air torn off the card on the way down
     const tl = $('#tier-lines'); tl.style.setProperty('--cx', `${c.x | 0}px`); tl.style.setProperty('--cy', `${c.y | 0}px`);
@@ -981,7 +980,7 @@
       const played = store.history.filter(h => h.mode === 'pack' && h.key === p.key);
       const best = played.length ? Math.max(...played.map(h => h.score)) : null;
       const b = document.createElement('button'); b.className = 'pack';
-      b.innerHTML = `<span class="pk-n">${pad(i + 1)}</span><span class="pk-name">${p.name.toUpperCase()}</span><span class="pk-blurb">${p.blurb}</span><span class="pk-meta">${n} PROMPTS${best !== null ? ` · BEST ${best}` : ''}</span>`;
+      b.innerHTML = `<span class="pk-n">${pad(i + 1)}</span><span class="pk-name">${p.name.toUpperCase()}</span><span class="pk-meta">${n} PROMPTS${best !== null ? ` · BEST ${best}` : ''}</span>`;
       if (n < PER_GAME) b.disabled = true;
       b.addEventListener('click', () => startGame('pack', p.key));
       box.appendChild(b);

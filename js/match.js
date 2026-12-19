@@ -133,6 +133,29 @@
     return null;
   }
 
+  // The same answer in other small words: "follow" is "Follow You", "burning" is "Burn", "run from the zombies" is
+  // "Run From Zombies". Little words and verb endings are ignored, but not where the exact wording is the point
+  // (titles, names, words, letters).
+  const LITTLE = /^(a|an|the|you|your|yourself|u|me|my|i|we|us|our|them|they|their|it|its|he|him|his|she|her|someone|somebody|something|people|person|others|players?|is|are|be|being|been|get|gets|getting|got|have|has|having|to|of|really|very|just|some|any|things?|stuff)$/;
+  const EXACT = /\b(words?|letters?|rhymes?|spell\w*|phrases?|names?|called|title|songs?|movies?|films?|books?|novels?|shows?|series|sitcoms?|albums?|musicals?|bands?|singers?|rappers?|artists?|musicians?|brands?|compan(y|ies)|apps?|characters?|actors?|actress\w*|teams?|play by|podcasts?|poems?|paintings?|starts?|begins?|ends?)\b/i;
+  const stem = w => { if (w.length < 5) return singular(w); let s = w.replace(/(ing|ed)$/, ''); if (s.length < 3) return w; if (s !== w && /([^aeiouls])\1$/.test(s)) s = s.slice(0, -1); return singular(s).replace(/e$/, ''); };
+  const bare = n => n.split(' ').filter(w => !LITTLE.test(w)).map(stem).join(' ');
+  function matchLoose(q, input) {
+    if (q.pack === 'geography' || (EXACT.test(q.q) && !/minecraft/i.test(q.q))) return null;
+    const p = parseAnswers(q);
+    if (!p.loose) { p.loose = new Map(); for (const [k, ans] of p.keys) { const b = bare(k), old = p.loose.get(b); if (b.length > 2 && (!old || ans.score < old.score)) p.loose.set(b, ans); } }
+    const b = bare(norm(input)), a = b.length > 2 && p.loose.get(b);
+    return a ? { answer: a, exact: true, loose: true } : null;
+  }
+
+  // How a word sounds, roughly: "coolade" and "Kool-Aid" are both kl-d, "fazers" and "phasers" both fsrs.
+  function sound(s) {
+    let t = norm(s).replace(/ /g, ''); const first = /^[aeiou]/.test(t) ? 'a' : '';
+    t = t.replace(/^(kn|gn|pn)/, 'n').replace(/^wr/, 'r').replace(/^ps/, 's').replace(/tch/g, 'ch').replace(/sch/g, 'sk').replace(/ph/g, 'f').replace(/gh(?=t|$)/g, '').replace(/ck/g, 'k').replace(/[sc]h/g, '$').replace(/(t|s|c)i(?=on|al|ou)/g, '$')
+      .replace(/c(?=[eiy])/g, 's').replace(/[cq]/g, 'k').replace(/x/g, 'ks').replace(/z/g, 's').replace(/dg|j|g(?=[eiy])/g, 'j').replace(/mb$/, 'm');
+    return first + t.replace(/[aeiouyhw]/g, '').replace(/(.)\1+/g, '$1');
+  }
+
   // What a near-miss was meant to be: { answer, label, typo }, or null when nothing is close.
   // One rule: a misspelling is corrected to the nearest real answer (typo: true). Words that are already spelled
   // right are never changed into other words, only completed ("corvette" -> Chevrolet Corvette).
@@ -140,7 +163,7 @@
     const n = norm(input); if (!n || n.length < 3) return null;
     const { keys, label } = parseAnswers(q), flat = n.replace(/ /g, '');
     const words = n.split(' '), bad = words.filter(w => !isWord(w, q)), real = VOCAB ? words.every(isCommon) : false;
-    const maxD = real ? (flat.length >= 6 ? 1 : 0) : flat.length >= 12 ? 3 : flat.length >= 6 ? 2 : flat.length >= 3 ? 1 : 0;
+    const maxD = real ? (flat.length >= 13 ? 2 : flat.length >= 6 ? 1 : 0) : flat.length >= 10 ? 3 : flat.length >= 5 ? 2 : flat.length >= 3 ? 1 : 0;
     let best = null, tie = false; // [cost, answer, label]
     const offer = (cost, ans, text) => {
       if (!best || cost < best[0] - 0.01) { best = [cost, ans, text]; tie = false; }
@@ -159,6 +182,10 @@
         if (m) offer(cost, m.answer, m.label || m.answer.name); else if (c) offer(cost + 1.1, c.answer, fixed); else { const b = contained(q, fixed)[0]; if (b && b.named) offer(cost + 1.2, b.ans, label.get(b.k) || b.ans.name); }
       }
     }
+    if (!real && flat.length >= 5 && (!best || best[0] >= 2)) { // spelled the way it sounds: "coolade" -> Kool-Aid
+      const p = parseAnswers(q), snd = sound(n); if (!p.sounds) p.sounds = keys.map(([k]) => sound(k));
+      if (snd.length >= 3) keys.forEach(([k, ans], i) => { if (p.sounds[i] !== snd) return; const kf = k.replace(/ /g, ''), far = Math.ceil(flat.length * 0.55), d = Math.abs(kf.length - flat.length) > 3 ? far + 1 : lev(flat, kf, far); if (d <= far) offer(1.2 + d * 0.25, ans, label.get(k) || ans.name); });
+    }
     if (best && !(real && tie)) return { answer: best[1], label: best[2], typo: !real };
     const inside = !bad.length && contained(q, input)[0]; if (inside) return { answer: inside.ans, label: label.get(inside.k) || inside.ans.name, typo: false, base: inside.named };
     // part of a longer name: its start ("tyrann" -> Tyrannosaurus) or one of its words ("corvette" -> Chevrolet Corvette)
@@ -171,8 +198,10 @@
       }
     }
     const ranked = [...part.entries()].sort((x, y) => x[1][0] - y[1][0]);
-    if (!ranked.length || (ranked.length > 1 && ranked[1][1][0] - ranked[0][1][0] < 0.35)) return null; // ambiguous
-    return { answer: ranked[0][0], label: label.get(ranked[0][1][1]) || ranked[0][0].name, typo: false };
+    if (!ranked.length) return null;
+    // several fit: the one most people say, then the closest
+    const close = ranked.filter(r => r[1][0] - ranked[0][1][0] < 0.35).sort((x, y) => x[0].score - y[0].score || x[1][0] - y[1][0]); ranked[0] = close[0];
+    return { answer: ranked[0][0], label: label.get(ranked[0][1][1]) || ranked[0][0].name, typo: false, base: ranked[0][1][0] < 1.5 && words.length > 0 && ranked[0][1][1].split(' ').includes(words[0]) };
   }
 
   // A longer phrase counts when it is a real thing of its own and names one of the answers: "iceberg lettuce" is a
@@ -222,14 +251,19 @@
     const at = words.findIndex((w, i) => key.every((k, j) => words[i + j] === k || singular(words[i + j] || '') === k)), hit = termWords(words);
     if (!words.every((w, i) => hit.has(i) || (i >= at && i < at + key.length) || (mc && (GEAR.test(w) || LINK.test(w))))) return null;
     if (!mc && hit.size < 2) return null;
-    return { answer: c.ans, contained: true, detail: words[at - 1] === 'of' ? 0 : c.rest.filter(w => !LINK.test(w)).length, mc }; // "glass of milk" is just milk
+    const extra = words[at - 1] === 'of' ? [] : c.rest.filter(w => !LINK.test(w));
+    return { answer: c.ans, contained: true, detail: extra.length, mc, plain: extra.every(w => PLAIN_GEAR.test(w)) }; // "glass of milk" is just milk
   }
-  // The goal is to be niche. A real, more specific thing is one tier rarer than the plain answer, and two or more words
-  // of detail make it much rarer: a hoe is a Schooler, a silk touch diamond hoe is a Deep Cut. In Minecraft the material
-  // alone adds nothing: people say "diamond sword" as readily as "sword".
-  const LADDER = [10, 30, 60, 85];
-  const containedScore = (score, detail = 0, mc) => score >= 85 || !detail || (mc && detail < 2) ? score : detail < 2 ? LADDER[LADDER.indexOf(score) + 1] || score : score >= 30 ? 85 : 60;
+  // The goal is to be niche. An answer that needs more words than the plain one is a much smaller slice of what
+  // everybody types: for every 50 people who say "sheep", maybe one says "pink sheep". So one real detail is Rare and
+  // two or more are a Deep Cut. Only the plain Minecraft material is ordinary: "diamond sword" is one step from "sword".
+  const PLAIN_GEAR = /^(wood|stone|iron|gold|diamond|netherite|copper|leather|enchanted|oak)$/;
+  function containedScore(score, detail = 0, mc, plain) {
+    if (!detail || score >= 85) return score;
+    if (detail > 1) return 85;
+    return mc && plain ? Math.max(score, 30) : Math.min(85, Math.max(score === 60 ? 85 : 60, score));
+  }
 
-  const api = { TIERS, tierOf, norm, match, matchExact, matchContained, containedScore, suggest, addVocab, parseAnswers, variants };
+  const api = { TIERS, tierOf, norm, match, matchExact, matchLoose, matchContained, containedScore, suggest, addVocab, parseAnswers, variants };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Match = api;
 })(typeof window !== 'undefined' ? window : globalThis);

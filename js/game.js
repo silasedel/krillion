@@ -206,7 +206,9 @@
     }
     return tally.get(window.Learn.shortId(qid));
   }
-  const livePoints = (q, ans) => { const t = counts(q.id); return t ? window.Learn.adjust(ans.score, t.by[voteHash(ans.name)] || 0, t.n) : ans.score; };
+  // a dead rat is never worth more than Rare
+  const capRat = (name, pts) => /\bdead rats?\b/.test(window.Match.norm(name)) ? Math.min(60, pts) : pts;
+  const livePoints = (q, ans) => { const t = counts(q.id); return capRat(ans.name, t ? window.Learn.adjust(ans.score, t.by[voteHash(ans.name)] || 0, t.n) : ans.score); };
   // the scores of a dive are settled when it starts: { prompt number: { answer hash: points } } where they differ
   const settleScores = ids => ids.map(id => { const q = BY_ID.get(id), out = {}; if (counts(id)) for (const a of parseAnswers(q).list) { const p = livePoints(q, a); if (p !== a.score) out[voteHash(a.name)] = p; } return out; });
   const pointsOf = ans => (G.adj && G.adj[G.idx] && G.adj[G.idx][voteHash(ans.name)]) || ans.score;
@@ -341,7 +343,7 @@
   const titleCase = s => s.trim().replace(/\s+/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
   function accept(ans, input, display, mc) {
     clearSuggest();
-    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: mc ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, mc.detail, mc.mc, mc.plain)) : pointsOf(ans) });
+    castVote(G.ids[G.idx], ans.name); ans = Object.assign({}, ans, { score: mc ? Math.max(pointsOf(ans), window.Match.containedScore(ans.score, mc.detail, mc.mc, mc.plain)) : pointsOf(ans) }); ans.score = capRat(`${ans.name} / ${input}`, ans.score);
     const t = tierOf(ans.score);
     // display: what the player typed when it was a longer phrase containing a valid answer
     G.results[G.idx] = { id: G.ids[G.idx], answer: display || ans.name, matched: ans.name, input, score: ans.score, tries: G.tries.slice() };
@@ -654,7 +656,7 @@
   }
 
   function feedback(msg, cls) { const f = $('#feedback'); f.textContent = msg; f.className = 'feedback ' + (cls || ''); }
-  function shake() { const r = $('#answer-form'); r.classList.remove('shake'); void r.offsetWidth; r.classList.add('shake'); }
+  function shake(r = $('#answer-form')) { r.classList.remove('shake'); void r.offsetWidth; r.classList.add('shake'); }
 
   // ---------- results ----------
   let resultsEntry = null;
@@ -925,7 +927,7 @@
       <table class="tier-table">${TIERS.slice().reverse().map(t => `<tr><td style="color:${t.color}">${t.name}</td><td>+${t.score}</td><td>${fmt(t.depth)}m</td></tr>`).join('')}</table>
       <p class="fine">Every answer starts with an estimate of how likely people are to think of it. As people play, its points shift by a few: answers everyone gives drop, answers nobody gives rise.</p>
       <p class="fine"><b>Daily Dive</b>: the same 7 prompts for everyone, one scored attempt a day. <b>Unlimited</b> and <b>Themed Packs</b>: play as much as you like. <b>Archive</b> (at the end of a dive): replay past dailies.</p>
-      <p class="fine"><b>Multiplayer</b>: start a match, share the code, and everyone who enters it gets the same 7 prompts. Up to 6 players. Each prompt waits until everyone has answered or time runs out, then shows all the answers side by side. The player who made the match starts each round and moves everyone to the next prompt. Nicknames, answers and scores travel over a public relay, so don't use your real name.</p>
+      <p class="fine"><b>Multiplayer</b>: host a game, share the code, and everyone who enters it gets the same 7 prompts. Up to 6 players. Each prompt waits until everyone has answered or time runs out, then shows all the answers side by side. The host starts each round and moves everyone to the next prompt. Nicknames, answers and scores travel over a public relay, so don't use your real name.</p>
       <button class="btn btn-wide" data-close>GOT IT</button>`);
   }
 
@@ -1231,8 +1233,8 @@
     });
   }
   async function createMatch() { // only 9,000 codes exist, so skip any that strangers are playing
-    const btns = [$('#mp-create'), $('#mp-join-form button')], label = btns[0].textContent;
-    btns.forEach(b => b.disabled = true); btns[0].textContent = 'FINDING A CODE…';
+    const btns = [$('#mp-create'), $('#mp-join-btn')], label = btns[0].textContent;
+    btns.forEach(b => b.disabled = true); btns[0].textContent = 'GETTING CODE…';
     let code = makeCode();
     for (let i = 0; i < 5 && await codeTaken(code); i++) code = makeCode();
     btns.forEach(b => b.disabled = false); btns[0].textContent = label;
@@ -1315,6 +1317,7 @@
     if (G) return showGame();
     show('multi'); Ocean.setView('menu');
     if (store.mp.code && Net.status() === 'off') connectMatch();
+    joinStep(false); nameError('');
     renderMatch();
   }
   // a round that is already past its first prompt
@@ -1325,6 +1328,8 @@
     if (!code) { if (document.activeElement !== $('#mp-name')) $('#mp-name').value = store.mp.name; return; }
     const n = nextRound(), day = todayKey(), others = crew(), boss = host(), ok = !boss && settled(), busy = diving(), miss = missedRound();
     $('#mp-code').textContent = code;
+    // nobody else yet and nothing played: just the code
+    $('#mp-room').classList.toggle('fresh', !others.length && !busy && !Object.keys(myBoards(code)).some(k => k[0] === 'r'));
     $('#mp-tab-round').classList.toggle('on', !showDaily); $('#mp-tab-daily').classList.toggle('on', showDaily);
     $('#mp-tab-daily').textContent = `DAILY DIVE #${dayIndex(day) + 1}`;
     $('#mp-hint').textContent = showDaily ? 'How everyone in this match did on the Daily Dive.' : busy ? `Round ${busy.d.r} is under way. You're in the next one.` : boss ? `${boss.name} is the host and starts each round.` : others.length ? 'You are the host. It starts for everybody at once.' : 'Share the code. When your friends are here, start the round.';
@@ -1333,20 +1338,34 @@
     $('#mp-solo').hidden = showDaily || !miss || miss === n || !!busy; $('#mp-solo').textContent = `PLAY ROUND ${miss} THAT YOU MISSED`; $('#mp-solo').dataset.r = miss || '';
     renderStatus(); renderStandings();
   }
-  function joinError(msg) { $('#mp-error').textContent = msg; Sound.wrong(); }
-  function takeName() {
+  function joinStep(code) { $('#mp-step-name').hidden = code; $('#mp-join-form').hidden = !code; }
+  function nameError(msg) { $('#mp-error').textContent = msg; $('#mp-name').classList.toggle('bad', !!msg); $('#mp-name').setAttribute('aria-invalid', String(!!msg)); }
+  function takeName(btn) {
     const name = cleanName($('#mp-name').value);
-    if (!name) { joinError('Pick a nickname first.'); $('#mp-name').focus(); return false; }
-    store.mp.name = name; save(); $('#mp-error').textContent = ''; return true;
+    if (!name) { nameError('You need to enter a nickname first'); Sound.wrong(); shake($('#mp-name')); shake(btn); $('#mp-name').focus(); return false; }
+    store.mp.name = name; save(); nameError(''); return true;
   }
   function wireMulti() {
-    $('#mp-create').addEventListener('click', () => { if (!takeName()) return; Sound.click(); createMatch(); });
-    $('#mp-join-form').addEventListener('submit', e => {
-      e.preventDefault(); if ($('#mp-create').disabled || !takeName()) return;
-      const m = parseInvite($('#mp-code-in').value);
-      if (!m) { joinError("Codes are 4 digits, like 4821."); return $('#mp-code-in').focus(); }
-      Sound.click(); $('#mp-code-in').value = ''; enterMatch(m.code); renderMatch();
+    $('#mp-create').addEventListener('click', e => { if (!takeName(e.currentTarget)) return; Sound.click(); $('#mp-code-in').value = ''; createMatch(); });
+    // the code goes in by itself once all 4 digits are there; an invite link has already filled it in
+    const join = () => {
+      const box = $('#mp-code-in'), m = parseInvite(box.value);
+      if (!m) { box.classList.add('bad'); Sound.wrong(); shake(box); return box.focus(); }
+      Sound.click(); box.value = ''; box.blur(); enterMatch(m.code); renderMatch();
+    };
+    $('#mp-join-btn').addEventListener('click', e => {
+      if (!takeName(e.currentTarget)) return;
+      if (parseInvite($('#mp-code-in').value)) return join();
+      Sound.click(); joinStep(true); $('#mp-code-in').classList.remove('bad'); $('#mp-code-in').focus();
     });
+    $('#mp-name').addEventListener('input', () => nameError(''));
+    $('#mp-name').addEventListener('keydown', e => { if (e.key === 'Enter' && parseInvite($('#mp-code-in').value)) $('#mp-join-btn').click(); });
+    $('#mp-code-in').addEventListener('input', e => {
+      const box = e.currentTarget; box.classList.remove('bad'); box.value = box.value.replace(/\D/g, '').slice(0, 4);
+      if (box.value.length === 4) join();
+    });
+    $('#mp-join-form').addEventListener('submit', e => { e.preventDefault(); join(); });
+    $('#mp-back').addEventListener('click', () => { Sound.click(); $('#mp-code-in').value = ''; joinStep(false); });
     $('#mp-copy').addEventListener('click', () => {
       copyText(`Dive with me on Krillion 🦐 Code ${store.mp.code}\n${inviteUrl(store.mp.code)}`, 'Invite copied to clipboard');
     });
@@ -1363,9 +1382,9 @@
   function bootMatch() {
     const raw = new URLSearchParams(location.search).get('match'); const m = parseInvite(raw);
     if (raw !== null) history.replaceState(null, '', location.pathname);
-    if (m && G) { $('#mp-code-in').value = raw; toast('Finish this dive, then join from Multiplayer'); }
+    if (m && G) { $('#mp-code-in').value = m.code; toast('Finish this dive, then join from Multiplayer'); }
     else if (m && store.mp.name) { enterMatch(m.code); return showMulti(); }
-    else if (m) { if (store.mp.code) store.mp.code = ''; showMulti(); $('#mp-code-in').value = raw; setTimeout(() => $('#mp-name').focus({ preventScroll: true }), 80); return; }
+    else if (m) { if (store.mp.code) store.mp.code = ''; showMulti(); $('#mp-code-in').value = m.code; setTimeout(() => $('#mp-name').focus({ preventScroll: true }), 80); return; }
     else if (raw !== null) toast("That invite link isn't valid");
     if (store.mp.code) connectMatch();
   }

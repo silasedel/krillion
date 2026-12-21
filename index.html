@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#0b1d36">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'%3E%3Crect width='16' height='16' fill='%230b1d36'/%3E%3Cpath fill='%23e8463c' d='M3 6h8v1h2v2h1v2H4v-1H2V8h1z'/%3E%3Cpath fill='%23ff8f73' d='M5 6h5v1H5z'/%3E%3Crect x='12' y='8' width='1' height='1' fill='%23111'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/vt323.ttf" as="font" type="font/ttf" crossorigin>
-<link rel="stylesheet" href="css/style.css?v=32">
+<link rel="stylesheet" href="css/style.css?v=33">
 </head>
 <body>
 <canvas id="ocean" aria-hidden="true"></canvas>
@@ -232,19 +232,20 @@
       <div class="sheet-head"><h2><svg class="ico"><use href="#i-crew"/></svg> MULTIPLAYER</h2><button class="icon-btn" data-go="title" aria-label="Back"><svg><use href="#i-close"/></svg></button></div>
 
       <div id="mp-join">
-        <p class="sheet-sub">Same code, same 7 prompts, all at the same time. Up to 6 divers, as many rounds as you like.</p>
-        <label class="mp-label" for="mp-name">NICKNAME</label>
-        <input class="mp-in" id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false">
-        <div class="mp-ways">
-          <button class="btn btn-pink" id="mp-create" type="button">START A MATCH</button>
-          <span class="mp-or">or</span>
-          <form id="mp-join-form" autocomplete="off">
-            <input class="mp-in" id="mp-code-in" type="text" maxlength="12" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="4-DIGIT CODE" aria-label="4-digit match code">
-            <button class="btn" type="submit">JOIN</button>
-          </form>
+        <div id="mp-step-name">
+          <label class="mp-label" for="mp-name">NICKNAME</label>
+          <input class="mp-in" id="mp-name" type="text" maxlength="14" autocomplete="off" spellcheck="false" aria-describedby="mp-error">
+          <p class="mp-error" id="mp-error" role="alert"></p>
+          <div class="mp-ways">
+            <button class="btn btn-pink" id="mp-create" type="button">HOST GAME</button>
+            <button class="btn" id="mp-join-btn" type="button">JOIN GAME</button>
+          </div>
         </div>
-        <p class="mp-error" id="mp-error" role="alert"></p>
-        <p class="fine">Nicknames, answers and scores pass through a public relay. Don't use your real name.</p>
+        <form id="mp-join-form" autocomplete="off" hidden>
+          <label class="mp-label" for="mp-code-in">ENTER CODE</label>
+          <input class="mp-in" id="mp-code-in" type="text" inputmode="numeric" autocomplete="off" spellcheck="false">
+          <button class="link-btn small" id="mp-back" type="button">BACK</button>
+        </form>
       </div>
 
       <div id="mp-room" hidden>
@@ -298,21 +299,21 @@
   <div class="zone-banner" id="zone-banner"></div>
 </div>
 
-<script src="js/db.js?v=32"></script>
-<script src="data/questions.bundle.js?v=32"></script>
-<script src="data/difficulty.js?v=32"></script>
-<script src="data/wording.js?v=32"></script>
-<script src="js/match.js?v=32"></script>
-  <script src="js/learn.js?v=32"></script>
-<script src="js/sound.js?v=32"></script>
-<script src="data/pool.js?v=32"></script>
-<script src="js/art.js?v=32"></script>
-<script src="js/ocean.js?v=32"></script>
-<script src="js/net.js?v=32"></script>
-<script src="js/game.js?v=32"></script>
+<script src="js/db.js?v=33"></script>
+<script src="data/questions.bundle.js?v=33"></script>
+<script src="data/difficulty.js?v=33"></script>
+<script src="data/wording.js?v=33"></script>
+<script src="js/match.js?v=33"></script>
+  <script src="js/learn.js?v=33"></script>
+<script src="js/sound.js?v=33"></script>
+<script src="data/pool.js?v=33"></script>
+<script src="js/art.js?v=33"></script>
+<script src="js/ocean.js?v=33"></script>
+<script src="js/net.js?v=33"></script>
+<script src="js/game.js?v=33"></script>
 <script>
   // the answers, in the background; tried again when the connection drops
-  (function get(n) { var s = document.createElement('script'); s.src = 'data/answers.bundle.js?v=32' + (n ? '&r=' + n : ''); s.onerror = function () { s.remove(); setTimeout(get, Math.min(8000, 1000 * (n + 1)), n + 1); }; document.body.appendChild(s); })(0);
+  (function get(n) { var s = document.createElement('script'); s.src = 'data/answers.bundle.js?v=33' + (n ? '&r=' + n : ''); s.onerror = function () { s.remove(); setTimeout(get, Math.min(8000, 1000 * (n + 1)), n + 1); }; document.body.appendChild(s); })(0);
 </script>
 <div class="loading-note" aria-hidden="true">LOADING</div>
 </body>

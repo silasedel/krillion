@@ -38,7 +38,7 @@ node tools/test.js       # every answer + alias matches itself; normalisation pr
 ```
 
 ## Multiplayer
-Players meet under a 4-digit match code, with no server. The host's device draws each round's 7 prompts, avoiding what anyone in the room has already seen, and shares them with the others. Up to 6 players dive together: each prompt waits until everyone has answered or the 25 seconds are up, then every answer sinks side by side. The player who made the match is the host: only they start a round, move everyone to the next prompt, or start the next round. If the host drops out for more than a few seconds, the earliest player to join stands in. Messages are retained for 7 days on two public relays. Players on different versions are told to refresh.
+Players meet under a 4-digit match code, with no server. The host's device draws each round's 7 prompts, avoiding what anyone in the room has already seen, and shares them with the others. Up to 10 players dive together: each prompt waits until everyone has answered or the 25 seconds are up, then every answer sinks side by side. The player who made the match is the host: only they start a round, move everyone to the next prompt, or start the next round. If the host drops out for more than a few seconds, the earliest player to join stands in. Messages are retained for 7 days on two public relays. Players on different versions are told to refresh.
 
 ## No repeats
 `randomIds()` in `js/game.js` remembers every prompt you have been shown. Unseen prompts always come first, then the ones seen longest ago; topics that are nearly used up are drawn less often, look-alike prompts are kept apart, and the next week's Daily prompts are held back.

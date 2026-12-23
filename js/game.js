@@ -927,7 +927,7 @@
       <table class="tier-table">${TIERS.slice().reverse().map(t => `<tr><td style="color:${t.color}">${t.name}</td><td>+${t.score}</td><td>${fmt(t.depth)}m</td></tr>`).join('')}</table>
       <p class="fine">Every answer starts with an estimate of how likely people are to think of it. As people play, its points shift by a few: answers everyone gives drop, answers nobody gives rise.</p>
       <p class="fine"><b>Daily Dive</b>: the same 7 prompts for everyone, one scored attempt a day. <b>Unlimited</b> and <b>Themed Packs</b>: play as much as you like. <b>Archive</b> (at the end of a dive): replay past dailies.</p>
-      <p class="fine"><b>Multiplayer</b>: host a game, share the code, and everyone who enters it gets the same 7 prompts. Up to 6 players. Each prompt waits until everyone has answered or time runs out, then shows all the answers side by side. The host starts each round and moves everyone to the next prompt. Nicknames, answers and scores travel over a public relay, so don't use your real name.</p>
+      <p class="fine"><b>Multiplayer</b>: host a game, share the code, and everyone who enters it gets the same 7 prompts. Up to 10 players. Each prompt waits until everyone has answered or time runs out, then shows all the answers side by side. The host starts each round and moves everyone to the next prompt. Nicknames, answers and scores travel over a public relay, so don't use your real name.</p>
       <button class="btn btn-wide" data-close>GOT IT</button>`);
   }
 
@@ -995,11 +995,11 @@
   }
 
   // ---------- multiplayer ----------
-  // A match is a 4-digit code for up to 6 players. Code + round number pick the prompts, so everyone who enters
+  // A match is a 4-digit code for up to 10 players. Code + round number pick the prompts, so everyone who enters
   // the code gets the same dive. Net (js/net.js) carries each player's state: where they are, and their answers
   // and scores. The player who made the match is the host; see host().
   //   ask -> locked (sent; waiting for the others, or for time to run out) -> race (all answers side by side) -> host moves on
-  const CREW_MAX = 6, LIVE_MS = 15000, BEAT_MS = 4000, GRACE_MS = 3500, RACE_MIN_MS = 3200;
+  const CREW_MAX = 10, LIVE_MS = 15000, BEAT_MS = 4000, GRACE_MS = 3500, RACE_MIN_MS = 3200;
   const MAX_ROUND = 999;
   function makeCode() { // never one this player has already used
     let c; do c = String(1000 + crypto.getRandomValues(new Uint32Array(1))[0] % 9000); while (store.rooms[c]);
@@ -1025,7 +1025,7 @@
   const screenNow = () => document.body.dataset.screen;
   const inRoom = () => !!store.mp.code && !G && (screenNow() === 'multi' || (screenNow() === 'results' && resultsEntry && resultsEntry.mode === 'multi' && parseInvite(resultsEntry.key).code === store.mp.code));
   const isLive = p => Date.now() - p.seen < LIVE_MS && p.where !== 'away' && p.bank === BANK;
-  // players here right now, in the order they joined; a seventh device is turned away
+  // players here right now, in the order they joined; anyone past the limit is turned away
   const crew = () => [...peers.values()].filter(isLive).sort(byJoin).slice(0, CREW_MAX - 1);
   // Whoever made the match runs it: only they start a round or move everyone to the next prompt. If they leave,
   // or aren't in this dive, the earliest player to join stands in so nobody gets stuck. null = it's me.
@@ -1096,7 +1096,7 @@
     if (!store.mp.code || Net.status() === 'off') return;
     const here = inRoom() || (G && G.mode === 'multi');
     if (here ? Date.now() - lastBeat > BEAT_MS : beat.here) publishMe();
-    if (here && !G && [...peers.values()].filter(p => isLive(p) && byJoin(p, { joined: joinedAt, id: store.mp.pid }) < 0).length >= CREW_MAX) { leaveMatch(); joinError(`That match is full. The limit is ${CREW_MAX} players.`); }
+    if (here && !G && [...peers.values()].filter(p => isLive(p) && byJoin(p, { joined: joinedAt, id: store.mp.pid }) < 0).length >= CREW_MAX) { leaveMatch(); $('#mp-error').textContent = `That match is full. The limit is ${CREW_MAX} players.`; Sound.wrong(); }
     if (screenNow() === 'multi' && store.mp.code) renderMatch();
     beat.here = here;
   }
@@ -1182,23 +1182,39 @@
     $('#phase-ask').hidden = true; $('#phase-reveal').hidden = true; $('#lock-box').hidden = true; document.body.classList.remove('locked', 'intro'); document.body.classList.add('racing');
     box.hidden = false; Ocean.hideShrimp(true);
     const top = small ? 206 : Math.max(178, H * 0.212), bottom = H - (small ? 166 : 138), yOf = s => top + (bottom - top) * raceStop(s);
-    const missY = small ? 134 : 118; // no answer: what they typed floats up, faded, above every line
+    const missY = small ? (rows.length > 6 ? 152 : 134) : rows.length > 6 ? 130 : 118; // no answer: what they typed floats up, faded, above every line
     $('#race-lines').innerHTML = TIERS.slice().reverse().map(t => `<div class="tl" style="transform:translateY(${Math.round(yOf(t.score))}px)"><span>${iconImg(t.key, 'pix tag-ico')} ${small ? '' : `${t.name.toUpperCase()} · `}${t.score}</span></div>`).join('');
-    const n = rows.length, gap = small ? 5 : 16, padL = small ? 6 : 24, padR = small ? 6 : Math.min(230, W * 0.16), room = W - padL - padR;
-    const w = Math.min(230, (room - gap * (n - 1)) / n), x0 = padL + (room - w * n - gap * (n - 1)) / 2;
+    const n = rows.length, gap = small ? 5 : n > 6 ? 8 : 16, padL = small ? 6 : n > 6 ? 56 : 24, padR = small ? 6 : Math.min(230, W * 0.16), room = W - padL - padR;
+    // a big crowd on a narrow screen: two divers share each column, pushed apart only when they land at the same depth
+    const pair = n > 6 && (room - gap * (n - 1)) / n < 84, cols = pair ? Math.ceil(n / 2) : n;
+    const w = Math.min(230, (room - gap * (cols - 1)) / cols), x0 = padL + (room - w * cols - gap * (cols - 1)) / 2;
+    const xs = rows.map((_, i) => x0 + (pair ? i >> 1 : i) * (w + gap)), ends = rows.map(p => p.s ? yOf(p.s) : missY);
+    const textOf = p => p.a ? `“${p.a}”` : 'NO ANSWER', wordy = text => Math.max(...text.split(' ').map(q => q.length));
+    const sizeOf = text => clampN(Math.min((w - (small || pair ? 12 : 26)) / (wordy(text) * 0.45), pair ? 15 : text.length > 26 ? 20 : 29), small ? 9.5 : pair ? 11 : 15, 29);
+    const tall = text => { // roughly how high a shared-column card is, name and points included
+      const fs = sizeOf(text), fit = Math.max(1, Math.floor((w - 10) / (fs * 0.45))); let lines = 1, at = 0;
+      for (const q of text.split(' ')) { if (at && at + 1 + q.length > fit) { lines++; at = 0; } at += (at ? 1 : 0) + q.length; while (at > fit) { lines++; at -= fit; } }
+      return 46 + lines * fs * 0.95;
+    };
+    if (pair) for (let i = 0; i + 1 < n; i += 2) {
+      const [a, b] = ends[i] <= ends[i + 1] ? [i, i + 1] : [i + 1, i], ha = tall(textOf(rows[a])), hb = tall(textOf(rows[b]));
+      const push = (ha + hb) / 2 + 4 - (ends[b] - ends[a]); if (push <= 0) continue;
+      ends[a] -= push / 2; ends[b] += push / 2;
+      const shift = Math.max(0, (small ? 112 : 84) + ha / 2 - ends[a]) || -Math.max(0, ends[b] + hb / 2 - (H - 92)); ends[a] += shift; ends[b] += shift;
+    }
+    box.classList.toggle('crowd', pair); box.classList.toggle('many', n > 6);
     const lanes = $('#race-lanes'), landNow = !fresh || store.settings.motion === 'reduced';
     const have = new Map([...lanes.children].map(el => [el.dataset.id, el])); if (fresh) { lanes.innerHTML = ''; have.clear(); raceTimers.forEach(clearTimeout); raceTimers = []; }
     rows.forEach((p, i) => {
-      const t = p.s ? tierOf(p.s) : null, text = p.a ? `“${p.a}”` : 'NO ANSWER', late = !have.has(p.id), end = p.s ? yOf(p.s) : missY;
-      const longest = Math.max(...text.split(' ').map(q => q.length));
-      const fs = clampN(Math.min((w - (small ? 12 : 26)) / (longest * 0.45), text.length > 26 ? 20 : 29), small ? 9.5 : 15, 29);
+      const t = p.s ? tierOf(p.s) : null, text = textOf(p), late = !have.has(p.id), end = ends[i];
+      const fs = sizeOf(text);
       const el = have.get(p.id) || document.createElement('div'); have.delete(p.id); el.dataset.id = p.id;
-      el.style.cssText = `--w:${w}px;--x:${x0 + i * (w + gap)}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? yOf(0) : end}px`;
+      el.style.cssText = `--w:${w}px;--x:${xs[i]}px;--fs:${fs}px;--tc:${t ? t.color : '#7887ad'};--y:${late && !landNow ? yOf(0) : end}px`;
       el.className = `lane${p.me ? ' me' : ''}${p.s ? '' : ' missed'}${!late || landNow ? ' landed' : ' go'}`;
-      el.innerHTML = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><div class="ln-foot"><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div></div>`;
+      const card = `<div class="ln-in"><span class="ln-name">${esc(p.name)}</span><div class="ln-card">${esc(text)}</div><div class="ln-foot"><img class="ln-shrimp" src="${shrimpURL()}" alt=""><span class="ln-pts">+${p.s}<em>${p.total} total</em></span></div></div>`; if (el.card !== card) { el.innerHTML = card; el.card = card; } // only what changed
       if (late) lanes.appendChild(el);
       if (late && !landNow) {
-        const cx = x0 + i * (w + gap) + w / 2, dur = 500 + Math.max(0, raceStop(p.s)) * 2300;
+        const cx = xs[i] + w / 2, dur = 500 + Math.max(0, raceStop(p.s)) * 2300;
         raceTimers.push(setTimeout(() => Ocean.ring(cx, top - 20, n > 3 ? 12 : 20, w * 0.4, 30), 160));
         raceTimers.push(setTimeout(() => { el.style.setProperty('--dur', `${dur}ms`); el.style.setProperty('--y', `${end}px`); if (p.me && !p.s) Sound.float(); }, 620));
         for (let k = 1; k < 5; k++) raceTimers.push(setTimeout(() => Ocean.ring(cx, el.getBoundingClientRect().top - 30, 3, w * 0.3, 10), 620 + dur * k / 5));
@@ -1296,7 +1312,7 @@
   }
   function renderStandings() {
     const sc = screenNow();
-    if (sc === 'results' && resultsEntry) { const b = entryBoard(resultsEntry); if (b) $('#res-standings').innerHTML = resultsEntry.mode === 'multi' ? boardHtml(b.code, b.board) : standingsHtml(b.code, b.board); if (resultsEntry.mode === 'multi') renderAgain(); }
+    if (sc === 'results' && resultsEntry) { const b = entryBoard(resultsEntry); if (b) { const el = $('#res-standings'); el.innerHTML = resultsEntry.mode === 'multi' ? boardHtml(b.code, b.board) : standingsHtml(b.code, b.board); el.classList.toggle('many', el.children.length > 6); } if (resultsEntry.mode === 'multi') renderAgain(); }
     if (sc === 'multi' && store.mp.code) $('#mp-standings').innerHTML = showDaily ? standingsHtml(store.mp.code, 'd' + todayKey()) : lobbyHtml();
   }
   function lobbyHtml() {
